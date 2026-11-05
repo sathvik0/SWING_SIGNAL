@@ -1,0 +1,60 @@
+# Local development stack. Not a production deployment.
+services:
+  db:
+    image: postgres:16
+    environment:
+      POSTGRES_PASSWORD: postgres-dev-only
+    volumes:
+      - ./scripts/db_bootstrap.sql:/docker-entrypoint-initdb.d/00_bootstrap.sql:ro
+      - pgdata:/var/lib/postgresql/data
+    ports: ["5432:5432"]
+    healthcheck:
+      test: ["CMD", "pg_isready", "-U", "postgres"]
+      interval: 3s
+      retries: 20
+
+  migrate:
+    build: .
+    env_file: .env
+    environment: &dburls
+      RCP_DATABASE_URL_OWNER: postgresql+psycopg://rcp_owner:rcp_owner_dev@db:5432/receptionist
+      RCP_DATABASE_URL_APP: postgresql+psycopg://rcp_app:rcp_app_dev@db:5432/receptionist
+      RCP_DATABASE_URL_SYSTEM: postgresql+psycopg://rcp_system:rcp_system_dev@db:5432/receptionist
+    command: ["alembic", "upgrade", "head"]
+    depends_on:
+      db: {condition: service_healthy}
+
+  api:
+    build: .
+    env_file: .env
+    environment:
+      <<: *dburls
+      RCP_LOCAL_STORAGE_PATH: /data/storage
+    volumes: ["storage:/data/storage"]
+    ports: ["8000:8000"]
+    depends_on:
+      migrate: {condition: service_completed_successfully}
+
+  worker:
+    build: .
+    env_file: .env
+    environment:
+      <<: *dburls
+      RCP_LOCAL_STORAGE_PATH: /data/storage
+    volumes: ["storage:/data/storage"]
+    command: ["python", "-m", "app.modules.notifications.worker"]
+    depends_on:
+      migrate: {condition: service_completed_successfully}
+
+  dashboard:
+    build: .
+    environment:
+      RCP_API_URL: http://api:8000
+      RCP_PUBLIC_API_URL: http://localhost:8000
+    command: ["streamlit", "run", "dashboard/streamlit_app.py", "--server.port", "8501", "--server.address", "0.0.0.0"]
+    ports: ["8501:8501"]
+    depends_on: [api]
+
+volumes:
+  pgdata:
+  storage:

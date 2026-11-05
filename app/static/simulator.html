@@ -1,0 +1,221 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Receptionist Voice Simulator</title>
+<style>
+  :root { --bg:#f7f7f5; --card:#fff; --ink:#1f2328; --muted:#667085; --line:#e4e4e0; --accent:#0f766e; --warn:#b45309; --bad:#b42318; }
+  @media (prefers-color-scheme: dark) { :root { --bg:#151718; --card:#1e2124; --ink:#e8e8e6; --muted:#9aa0a6; --line:#2e3236; --accent:#2dd4bf; } }
+  * { box-sizing: border-box; }
+  body { margin:0; font:15px/1.5 system-ui, -apple-system, Segoe UI, sans-serif; background:var(--bg); color:var(--ink); }
+  main { max-width: 960px; margin: 0 auto; padding: 24px 16px; }
+  h1 { font-size: 20px; margin: 0 0 4px; } p.sub { color: var(--muted); margin: 0 0 20px; }
+  .card { background: var(--card); border:1px solid var(--line); border-radius: 10px; padding: 16px; margin-bottom: 16px; }
+  .row { display:flex; gap:10px; flex-wrap: wrap; align-items: end; }
+  label { display:flex; flex-direction:column; font-size: 12px; color: var(--muted); gap:4px; flex: 1 1 180px; }
+  input, select { font: inherit; padding: 8px 10px; border:1px solid var(--line); border-radius: 8px; background: var(--bg); color: var(--ink); }
+  button { font: inherit; padding: 8px 14px; border-radius: 8px; border: 1px solid var(--accent); background: var(--accent); color: #fff; cursor: pointer; }
+  button.secondary { background: transparent; color: var(--accent); }
+  button:disabled { opacity: .45; cursor: not-allowed; }
+  .grid { display:grid; grid-template-columns: 2fr 1fr; gap: 16px; }
+  @media (max-width: 760px) { .grid { grid-template-columns: 1fr; } }
+  #transcript { height: 420px; overflow-y: auto; display:flex; flex-direction: column; gap: 8px; }
+  .msg { padding: 8px 12px; border-radius: 10px; max-width: 85%; white-space: pre-wrap; }
+  .agent { background: color-mix(in srgb, var(--accent) 12%, transparent); align-self: flex-start; }
+  .caller { background: color-mix(in srgb, var(--ink) 8%, transparent); align-self: flex-end; }
+  .msg.cut::after { content: " (interrupted)"; color: var(--warn); font-size: 12px; }
+  .act { font: 12px ui-monospace, monospace; padding: 6px 8px; border-left: 3px solid var(--accent); margin: 4px 0; word-break: break-word; }
+  .act.fail { border-color: var(--bad); }
+  #status { font-size: 13px; color: var(--muted); } .err { color: var(--bad); }
+  .pill { display:inline-block; font-size: 12px; padding: 2px 8px; border-radius: 99px; border:1px solid var(--line); }
+</style>
+</head>
+<body>
+<main>
+  <h1>Voice simulator</h1>
+  <p class="sub">Talk to your AI receptionist in the browser. Speech recognition and synthesis run locally in your browser (Chrome/Edge); the agent, tools and database are the real backend. Telephony and messaging are mocked.</p>
+
+  <section class="card" id="login-card">
+    <div class="row">
+      <label>Email <input id="email" type="email" autocomplete="username"></label>
+      <label>Password <input id="password" type="password" autocomplete="current-password"></label>
+      <button id="login">Sign in</button>
+    </div>
+    <div id="login-err" class="err"></div>
+  </section>
+
+  <section class="card" id="setup-card" hidden>
+    <div class="row">
+      <label>Business <select id="business"></select></label>
+      <label>Dialed number <select id="number"></select></label>
+      <label>Caller ID (simulated) <input id="caller" value="+919811111111"></label>
+      <button id="start">Start call</button>
+    </div>
+    <div class="row" style="margin-top:8px">
+      <label style="flex-direction:row;align-items:center;gap:8px;color:var(--ink)"><input type="checkbox" id="voice" checked> Speak replies aloud</label>
+      <label style="flex-direction:row;align-items:center;gap:8px;color:var(--ink)"><input type="checkbox" id="record"> Record my microphone if the business enables recording</label>
+    </div>
+  </section>
+
+  <div class="grid" id="call" hidden>
+    <section class="card">
+      <div id="transcript" aria-live="polite"></div>
+      <div class="row" style="margin-top:12px">
+        <label style="flex: 4 1 240px">Say something <input id="text" placeholder="e.g. I'd like a table for four tomorrow at 7 pm"></label>
+        <button id="send">Send</button>
+        <button id="mic" class="secondary" title="Hold a conversation by voice">🎙 Mic</button>
+        <button id="end" class="secondary">Hang up</button>
+      </div>
+      <div id="status"></div>
+    </section>
+    <aside class="card">
+      <strong>Backend actions</strong> <span class="pill" id="expecting"></span>
+      <div id="actions"></div>
+    </aside>
+  </div>
+</main>
+<script>
+"use strict";
+const $ = (id) => document.getElementById(id);
+let token = null, business = null, callId = null, interruptedFlag = false, speaking = false;
+let recognition = null, listening = false, recorder = null, chunks = [];
+
+async function api(path, opts = {}) {
+  const headers = Object.assign({"Content-Type": "application/json"}, opts.headers || {});
+  if (token) headers["Authorization"] = "Bearer " + token;
+  if (business) headers["X-Business-Id"] = business;
+  const res = await fetch("/api/v1" + path, Object.assign({}, opts, {headers}));
+  const body = res.headers.get("content-type")?.includes("json") ? await res.json() : null;
+  if (!res.ok) throw new Error(typeof body?.detail === "string" ? body.detail : JSON.stringify(body?.detail ?? res.status));
+  return body;
+}
+
+function addMsg(who, text) {
+  const d = document.createElement("div");
+  d.className = "msg " + who; d.textContent = text;
+  $("transcript").appendChild(d); $("transcript").scrollTop = 1e9; return d;
+}
+function addActions(actions) {
+  for (const a of actions || []) {
+    const d = document.createElement("div");
+    d.className = "act" + (a.ok ? "" : " fail");
+    const extra = a.confirmation_code ? " code=" + a.confirmation_code : "";
+    d.textContent = `${a.tool} → ${a.code}${extra}`;
+    $("actions").prepend(d);
+  }
+}
+function setStatus(t, isErr) { $("status").textContent = t; $("status").className = isErr ? "err" : ""; }
+
+let lastAgentEl = null;
+function speak(text) {
+  if (!$("voice").checked || !("speechSynthesis" in window)) return;
+  const u = new SpeechSynthesisUtterance(text);
+  u.lang = "en-IN"; u.rate = 1.0;
+  u.onstart = () => { speaking = true; };
+  u.onend = () => { speaking = false; };
+  speechSynthesis.cancel(); speechSynthesis.speak(u);
+}
+function bargeIn() {
+  // Caller started talking while the agent was speaking: stop TTS immediately.
+  if (speaking) { speechSynthesis.cancel(); speaking = false; interruptedFlag = true; lastAgentEl?.classList.add("cut"); }
+}
+
+$("login").onclick = async () => {
+  $("login-err").textContent = "";
+  try {
+    const t = await api("/auth/login", {method: "POST", body: JSON.stringify({email: $("email").value, password: $("password").value})});
+    token = t.access_token;
+    const me = await api("/auth/me");
+    const sel = $("business"); sel.innerHTML = "";
+    for (const m of me.memberships.filter(m => m.permissions.includes("voice:simulate"))) {
+      sel.add(new Option(`${m.business_name} (${m.role})`, m.business_id));
+    }
+    if (!sel.options.length) throw new Error("No business where you can use the simulator");
+    sel.onchange = loadNumbers; await loadNumbers();
+    $("login-card").hidden = true; $("setup-card").hidden = false;
+  } catch (e) { $("login-err").textContent = e.message; }
+};
+
+async function loadNumbers() {
+  business = $("business").value;
+  const nums = await api("/phone-numbers");
+  const sel = $("number"); sel.innerHTML = "";
+  for (const n of nums) sel.add(new Option(n.e164, n.e164));
+}
+
+$("start").onclick = async () => {
+  try {
+    const r = await api("/voice/simulator/calls", {method: "POST", body: JSON.stringify({to_number: $("number").value, caller_number: $("caller").value})});
+    callId = r.call_id; $("transcript").innerHTML = ""; $("actions").innerHTML = "";
+    $("call").hidden = false; $("start").disabled = true;
+    lastAgentEl = addMsg("agent", r.text); speak(r.text);
+    if (r.recording_enabled && $("record").checked) startRecording();
+    $("text").focus();
+  } catch (e) { setStatus(e.message, true); }
+};
+
+async function sendTurn(text) {
+  if (!callId || !text.trim()) return;
+  addMsg("caller", text);
+  const interrupted = interruptedFlag; interruptedFlag = false;
+  setStatus("…");
+  try {
+    const r = await api(`/voice/simulator/calls/${callId}/turns`, {method: "POST", body: JSON.stringify({text, interrupted})});
+    lastAgentEl = addMsg("agent", r.text); speak(r.text); addActions(r.actions);
+    $("expecting").textContent = r.expecting ? "waiting for: " + r.expecting : "";
+    setStatus("");
+    if (r.ended) await finish(r.transferred ? "Call transferred to staff (mock)." : "Call ended.");
+  } catch (e) { setStatus(e.message, true); }
+}
+
+$("send").onclick = () => { const t = $("text").value; $("text").value = ""; sendTurn(t); };
+$("text").addEventListener("keydown", (e) => { if (e.key === "Enter") $("send").click(); else bargeIn(); });
+$("end").onclick = async () => { if (!callId) return; try { await api(`/voice/simulator/calls/${callId}/end`, {method: "POST"}); } catch (e) {} await finish("Call ended."); };
+
+async function finish(msg) {
+  stopListening();
+  const id = callId; callId = null; $("start").disabled = false;
+  await stopRecording(id);
+  setStatus(msg + " See Call History in the dashboard for the transcript and summary.");
+}
+
+// ---- Speech recognition (Web Speech API) with barge-in
+$("mic").onclick = () => listening ? stopListening() : startListening();
+function startListening() {
+  const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+  if (!SR) { setStatus("Speech recognition is not supported in this browser; type instead.", true); return; }
+  recognition = new SR(); recognition.lang = "en-IN"; recognition.interimResults = true; recognition.continuous = true;
+  recognition.onspeechstart = bargeIn;
+  recognition.onresult = (ev) => {
+    for (let i = ev.resultIndex; i < ev.results.length; i++) {
+      const res = ev.results[i];
+      if (!res.isFinal) { bargeIn(); setStatus("Hearing: " + res[0].transcript); }
+      else sendTurn(res[0].transcript);
+    }
+  };
+  recognition.onend = () => { if (listening && callId) recognition.start(); };
+  recognition.onerror = (e) => setStatus("Mic error: " + e.error, true);
+  listening = true; recognition.start(); $("mic").textContent = "■ Stop mic";
+}
+function stopListening() { listening = false; try { recognition?.stop(); } catch (e) {} $("mic").textContent = "🎙 Mic"; }
+
+// ---- Optional recording (only when the business enabled it and the caller opted in)
+async function startRecording() {
+  try {
+    const stream = await navigator.mediaDevices.getUserMedia({audio: true});
+    recorder = new MediaRecorder(stream); chunks = [];
+    recorder.ondataavailable = (e) => chunks.push(e.data); recorder.start();
+  } catch (e) { setStatus("Recording unavailable: " + e.message, true); }
+}
+async function stopRecording(id) {
+  if (!recorder) return;
+  await new Promise((ok) => { recorder.onstop = ok; recorder.stop(); });
+  recorder.stream.getTracks().forEach(t => t.stop());
+  const blob = new Blob(chunks, {type: "audio/webm"}); recorder = null;
+  const fd = new FormData(); fd.append("file", blob, "call.webm");
+  await fetch(`/api/v1/calls/${id}/recording`, {method: "POST", body: fd, headers: {"Authorization": "Bearer " + token, "X-Business-Id": business}});
+}
+</script>
+</body>
+</html>
