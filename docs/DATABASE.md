@@ -1,8 +1,9 @@
 # Database schema
 
 PostgreSQL 16. Migrations: `migrations/versions/0001_initial_schema.py` (tables, constraints, indexes)
-and `0002_rls_grants_seed.py` (RLS policies, least-privilege grants, append-only audit log, system
-roles/permissions). All primary keys are UUIDs; all mutable tables have `created_at`/`updated_at`.
+`0002_rls_grants_seed.py` (RLS policies, least-privilege grants, append-only audit log, system
+roles/permissions) and `0003_default_privileges.py` (automatic grants for future tables; removes
+insert/delete on `businesses` and `users` from the API role). All primary keys are UUIDs; all mutable tables have `created_at`/`updated_at`.
 
 ## Roles
 

@@ -22,6 +22,7 @@ from app.modules.reservations.schemas import (
     ModifyReservationIn,
     OperationResult,
     ReservationOut,
+    StatusChangeIn,
 )
 from app.modules.tenancy.service import default_location, get_location
 
@@ -33,6 +34,8 @@ _HTTP_FOR_CODE = {
     "VERSION_CONFLICT": 409,
     "IDEMPOTENCY_CONFLICT": 409,
     "UNAVAILABLE": 409,
+    "INVALID_TRANSITION": 409,
+    "NO_SUITABLE_RESOURCE": 409,
 }
 
 
@@ -174,5 +177,20 @@ def cancel(
         ctx,
         ReservationEngine(ctx.db, ctx.business_id).cancel_reservation(
             reservation_id, body, _actor(ctx), idempotency_key
+        ),
+    )
+
+
+@router.post("/{reservation_id}/status", response_model=OperationResult)
+def set_status(
+    reservation_id: uuid.UUID,
+    body: StatusChangeIn,
+    ctx: TenantContext = Depends(require(P.RESERVATIONS_WRITE)),
+) -> OperationResult:
+    """Mark a guest as arrived (seated), finished (completed) or a no-show; `confirmed` undoes it."""
+    return _finish(
+        ctx,
+        ReservationEngine(ctx.db, ctx.business_id).set_status(
+            reservation_id, body.status, _actor(ctx), body.expected_version
         ),
     )

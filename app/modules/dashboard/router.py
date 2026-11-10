@@ -15,9 +15,11 @@ from app.models import (
     ACTIVE_RESERVATION_STATUSES,
     AuditLog,
     BusinessLocation,
+    BusinessUser,
     Call,
     CallStatus,
     FollowUpTask,
+    MembershipStatus,
     Notification,
     NotificationDelivery,
     Reservation,
@@ -180,7 +182,7 @@ def calendar(
                         1 for r in overl if r.resource_id is None
                     )
                 else:
-                    capacity = cap_override or cfg.pooled_capacity
+                    capacity = cap_override if cap_override is not None else cfg.pooled_capacity
                     used = sum(r.party_size for r in overl)
                 slots.append(
                     {
@@ -332,6 +334,15 @@ def update_task(
         if body.status == TaskStatus.DONE:
             t.completed_at = datetime.now(UTC)
     if body.assigned_to_user_id:
+        member = ctx.db.scalar(
+            select(BusinessUser.id).where(
+                BusinessUser.business_id == ctx.business_id,
+                BusinessUser.user_id == body.assigned_to_user_id,
+                BusinessUser.status == MembershipStatus.ACTIVE,
+            )
+        )
+        if member is None:
+            raise HTTPException(422, "Assignee is not an active member of this business")
         t.assigned_to_user_id = body.assigned_to_user_id
     if body.notes:
         t.details = f"{t.details}\n[{datetime.now(UTC):%Y-%m-%d %H:%M}] {body.notes}".strip()

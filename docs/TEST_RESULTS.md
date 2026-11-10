@@ -1,13 +1,14 @@
-# Test results — milestone 1
+# Test results — milestone 1 (updated after the 2026-11-10 review)
 
-Run on 2026-11-05, Python 3.13, PostgreSQL 16 (real database; RLS, advisory locks and exclusion
+Run on 2026-11-10, Python 3.13, PostgreSQL 16 (real database; RLS, advisory locks and exclusion
 constraints cannot be faithfully emulated on SQLite).
 
 ```
 $ pytest
-61 passed in ~15s            (test_api.py: 23, test_reservations.py: 19, test_voice_agent.py: 19)
+96 passed in ~26s   (test_api.py: 23, test_reservations.py: 19, test_voice_agent.py: 19,
+                     test_review_fixes.py: 35 - regression tests for docs/REVIEW.md)
 $ ruff check . && ruff format --check app tests scripts dashboard migrations
-All checks passed! / 87 files already formatted
+All checks passed! / all files formatted
 $ mypy app
 Success: no issues found in 61 source files
 ```
@@ -44,5 +45,5 @@ Not verified in this environment:
 
 * The rule-based NLU is pattern-based English. Unusual phrasings fall back to clarification questions and
   then to a human hand-off. Use the Claude NLU for broader coverage.
-* A simulator call abandoned without "hang up" stays `in_progress`. A stale-call sweeper is on the roadmap.
+* A call abandoned without "hang up" is closed by the worker after 15 idle minutes, not at once.
 * Overnight opening windows (closing after midnight) are rejected by validation and are not supported yet.

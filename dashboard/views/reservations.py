@@ -87,15 +87,15 @@ if api.can("reservations:write"):
                         + ", ".join(x["starts_at"][11:16] for x in e.detail["alternatives"])
                     )
     with t_edit:
-        active = [r for r in rows if r["status"] == "confirmed"]
+        active = [r for r in rows if r["status"] in ("confirmed", "seated", "no_show")]
         if not active:
-            st.caption("No confirmed reservations in the selected range.")
+            st.caption("No open reservations in the selected range.")
         else:
             r = st.selectbox(
                 "Reservation",
                 active,
                 format_func=lambda x: (
-                    f"{x['confirmation_code']} · {x['customer_name']} · {x['starts_at'][:16]}"
+                    f"{x['confirmation_code']} · {x['customer_name']} · {x['starts_at'][:16]} · {x['status']}"
                 ),
             )
             detail = api.get(f"/reservations/{r['id']}")
@@ -136,6 +136,22 @@ if api.can("reservations:write"):
                     st.rerun()
                 except api.ApiError as e:
                     api.show_error(e)
+            st.subheader("Guest status")
+            moves = {
+                "confirmed": [("Arrived (seat)", "seated"), ("No-show", "no_show")],
+                "seated": [("Finished (complete)", "completed"), ("Undo seating", "confirmed")],
+                "no_show": [("Undo no-show", "confirmed")],
+            }[r["status"]]
+            for col, (label, target) in zip(st.columns(len(moves)), moves, strict=True):
+                if col.button(label, key=f"st_{target}"):
+                    try:
+                        api.post(
+                            f"/reservations/{r['id']}/status",
+                            json={"status": target, "expected_version": r["version"]},
+                        )
+                        st.rerun()
+                    except api.ApiError as e:
+                        api.show_error(e)
             st.subheader("Change history")
             st.dataframe(pd.DataFrame(detail["history"]), hide_index=True)
     with t_xl:

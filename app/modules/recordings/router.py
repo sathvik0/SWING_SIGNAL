@@ -22,7 +22,23 @@ from app.modules.tenancy.service import load_config
 router = APIRouter(tags=["calls"])
 
 MAX_RECORDING_BYTES = 25 * 1024 * 1024
-ALLOWED_AUDIO = {"audio/webm", "audio/ogg", "audio/wav", "audio/x-wav", "audio/mpeg", "audio/mp4"}
+# Accepted upload types -> file extension. The extension is part of the storage key so the signed
+# download can be served with a playable audio content type (never one chosen by the requester).
+ALLOWED_AUDIO = {
+    "audio/webm": "webm",
+    "audio/ogg": "ogg",
+    "audio/wav": "wav",
+    "audio/x-wav": "wav",
+    "audio/mpeg": "mp3",
+    "audio/mp4": "m4a",
+}
+_SERVE_TYPES = {
+    "webm": "audio/webm",
+    "ogg": "audio/ogg",
+    "wav": "audio/wav",
+    "mp3": "audio/mpeg",
+    "m4a": "audio/mp4",
+}
 
 
 def _call_row(c: Call) -> dict[str, Any]:
@@ -175,7 +191,7 @@ async def upload_recording(
     data = await file.read(MAX_RECORDING_BYTES + 1)
     if len(data) > MAX_RECORDING_BYTES:
         raise HTTPException(413, "Recording too large")
-    key = f"tenants/{ctx.business_id}/recordings/{c.id}/{uuid.uuid4().hex}"
+    key = f"tenants/{ctx.business_id}/recordings/{c.id}/{uuid.uuid4().hex}.{ALLOWED_AUDIO[ctype]}"
     get_storage().put(key, data, ctype)
     retention = load_config(ctx.db, ctx.business_id).retention
     rec = CallRecording(
@@ -217,6 +233,10 @@ def serve_signed_file(key: str, exp: int, sig: str) -> Response:
         raise HTTPException(404, "Not found") from exc
     return Response(
         content=data,
-        media_type="application/octet-stream",
-        headers={"Cache-Control": "private, no-store", "Content-Disposition": "inline"},
+        media_type=_SERVE_TYPES.get(key.rsplit(".", 1)[-1], "application/octet-stream"),
+        headers={
+            "Cache-Control": "private, no-store",
+            "Content-Disposition": "inline",
+            "X-Content-Type-Options": "nosniff",
+        },
     )

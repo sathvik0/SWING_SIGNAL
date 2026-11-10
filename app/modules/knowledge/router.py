@@ -10,6 +10,7 @@ from app.modules.audit.service import record_audit
 from app.modules.auth.deps import TenantContext, require
 from app.modules.auth.permissions import P
 from app.modules.knowledge.service import KnowledgeIn, KnowledgeOut, list_items, search
+from app.modules.tenancy.service import get_location
 
 router = APIRouter(prefix="/knowledge", tags=["knowledge"])
 
@@ -21,6 +22,7 @@ def list_knowledge(ctx: TenantContext = Depends(require(P.KNOWLEDGE_READ))) -> l
 
 @router.post("", response_model=KnowledgeOut, status_code=201)
 def create(body: KnowledgeIn, ctx: TenantContext = Depends(require(P.KNOWLEDGE_WRITE))) -> BusinessKnowledge:
+    _check_location(ctx, body)
     item = BusinessKnowledge(business_id=ctx.business_id, **body.model_dump())
     ctx.db.add(item)
     ctx.db.flush()
@@ -38,6 +40,11 @@ def create(body: KnowledgeIn, ctx: TenantContext = Depends(require(P.KNOWLEDGE_W
     return item
 
 
+def _check_location(ctx: TenantContext, body: KnowledgeIn) -> None:
+    if body.location_id is not None:
+        get_location(ctx.db, ctx.business_id, body.location_id)  # 404 unless it is this tenant's location
+
+
 def _get(ctx: TenantContext, item_id: uuid.UUID) -> BusinessKnowledge:
     item = ctx.db.get(BusinessKnowledge, item_id)
     if item is None or item.business_id != ctx.business_id:
@@ -50,6 +57,7 @@ def update(
     item_id: uuid.UUID, body: KnowledgeIn, ctx: TenantContext = Depends(require(P.KNOWLEDGE_WRITE))
 ) -> BusinessKnowledge:
     item = _get(ctx, item_id)
+    _check_location(ctx, body)
     for k, v in body.model_dump().items():
         setattr(item, k, v)
     record_audit(

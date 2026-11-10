@@ -15,6 +15,15 @@ CATALOG: dict[str, dict[str, str]] = {
         "ask_time": "What time would you like?",
         "ask_time_ampm": "Did you mean {hour} in the morning or {hour} in the evening?",
         "ask_party": "How many people will there be?",
+        "hello": "Hello!",
+        "how_can_i_help": "How can I help you today?",
+        "welcome": "You're welcome.",
+        "no_code": "No problem. Without the confirmation code I can't look up the {noun} myself, but our "
+        "team can. Would you like me to connect you to a member of our team?",
+        "large_party": "For a group that size I'd like our team to arrange the seating. Would you like me "
+        "to connect you to a member of our team?",
+        "ask_phone": "What phone number should I use for the {noun} confirmation?",
+        "kb_unknown_short": "I'm sorry, I don't have that information.",
         "ask_name": "May I have the name for the {noun}, please?",
         "confirm_create": "I have {party} on {when} under the name {name}. Shall I confirm this {noun}?",
         "created": "Your {noun} is confirmed for {party} on {when}. Your confirmation code is {code_spoken}. "

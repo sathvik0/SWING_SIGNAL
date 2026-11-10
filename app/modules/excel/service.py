@@ -133,6 +133,12 @@ def _cell_time(v: Any) -> time:
     return time.fromisoformat(str(v).strip())
 
 
+def _cell_phone(v: Any) -> str:
+    if isinstance(v, float) and v.is_integer():
+        v = int(v)
+    return str(v).strip()
+
+
 def import_reservations(
     db: Session, business_id: uuid.UUID, location: BusinessLocation, content: bytes, actor: Actor
 ) -> list[dict[str, Any]]:
@@ -162,7 +168,7 @@ def import_reservations(
                 starts_at=datetime.combine(d, tm, tz),
                 party_size=int(row[idx["party_size"]]),
                 customer=CustomerIn(
-                    full_name=str(row[idx["customer_name"]]).strip(), phone=str(row[idx["phone"]])
+                    full_name=str(row[idx["customer_name"]]).strip(), phone=_cell_phone(row[idx["phone"]])
                 ),
                 special_requests=str(row[idx["special_requests"]] or "") if "special_requests" in idx else "",
                 source="import",

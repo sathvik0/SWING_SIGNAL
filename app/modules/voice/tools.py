@@ -59,10 +59,19 @@ class CheckAvailabilityArgs(_Args):
     exclude_reservation_id: uuid.UUID | None = None
 
 
-class CreateReservationArgs(_Args):
+class _ConfirmedArgs(_Args):
+    # One token per caller-confirmed proposal. It scopes the idempotency key to that single
+    # confirmation, so a retry of the same "yes" is deduplicated but a later, separately confirmed
+    # request with identical details (book -> cancel -> book again) is executed for real.
+    request_token: str | None = Field(default=None, pattern=r"^[0-9a-f]{8,32}$")
+
+
+class CreateReservationArgs(_ConfirmedArgs):
     starts_at: datetime
     party_size: int = Field(ge=1, le=500)
     customer_name: str = Field(min_length=1, max_length=120)
+    # Used only when the call has no caller ID (withheld number).
+    customer_phone: str | None = Field(default=None, max_length=24)
 
 
 class FindReservationArgs(_Args):
@@ -70,13 +79,13 @@ class FindReservationArgs(_Args):
     caller_name: str | None = Field(default=None, max_length=120)
 
 
-class ModifyReservationArgs(_Args):
+class ModifyReservationArgs(_ConfirmedArgs):
     reservation_id: uuid.UUID
     starts_at: datetime | None = None
     party_size: int | None = Field(default=None, ge=1, le=500)
 
 
-class CancelReservationArgs(_Args):
+class CancelReservationArgs(_ConfirmedArgs):
     reservation_id: uuid.UUID
     reason: str | None = Field(default=None, max_length=255)
 
@@ -153,7 +162,8 @@ class VoiceTools:
         return res
 
     def create_reservation(self, a: CreateReservationArgs) -> OperationResult:
-        if not self.ctx.caller_phone:
+        phone = self.ctx.caller_phone or a.customer_phone
+        if not phone:
             self._log("create_reservation", False, "NO_CALLER_ID")
             return OperationResult(
                 ok=False, code="NO_CALLER_ID", message="I need a phone number for the booking."
@@ -162,11 +172,11 @@ class VoiceTools:
             location_id=self.ctx.location_id,
             starts_at=a.starts_at,
             party_size=a.party_size,
-            customer=CustomerIn(full_name=a.customer_name, phone=self.ctx.caller_phone),
+            customer=CustomerIn(full_name=a.customer_name, phone=phone),
             source="voice",
             call_id=self.ctx.call_id,
         )
-        key = f"call:{self.ctx.call_id}:create:{a.starts_at.isoformat()}:{a.party_size}"
+        key = self._key("create", a.request_token, f"{a.starts_at.isoformat()}:{a.party_size}")
         res = self.engine.create_reservation(cmd, self.actor, idempotency_key=key)
         if res.ok and res.reservation:
             self.verified.add(res.reservation.id)
@@ -192,6 +202,9 @@ class VoiceTools:
         self._log("find_reservation", True, "OK", reservation_id=str(r.id))
         return OperationResult(ok=True, code="OK", message="Verified.", reservation=reservation_out(r))
 
+    def _key(self, action: str, token: str | None, fallback: str) -> str:
+        return f"call:{self.ctx.call_id}:{action}:{token or fallback}"
+
     def _require_verified(self, tool: str, rid: uuid.UUID) -> OperationResult | None:
         if rid not in self.verified:
             self._log(tool, False, "NOT_VERIFIED", reservation_id=str(rid))
@@ -204,7 +217,7 @@ class VoiceTools:
         denied = self._require_verified("modify_reservation", a.reservation_id)
         if denied:
             return denied
-        key = f"call:{self.ctx.call_id}:modify:{a.reservation_id}:{a.starts_at}:{a.party_size}"
+        key = self._key("modify", a.request_token, f"{a.reservation_id}:{a.starts_at}:{a.party_size}")
         res = self.engine.modify_reservation(
             a.reservation_id,
             ModifyReservationIn(
@@ -224,7 +237,7 @@ class VoiceTools:
             a.reservation_id,
             CancelReservationIn(reason=a.reason or "caller request via AI receptionist"),
             self.actor,
-            idempotency_key=f"call:{self.ctx.call_id}:cancel:{a.reservation_id}",
+            idempotency_key=self._key("cancel", a.request_token, str(a.reservation_id)),
         )
         self._log("cancel_reservation", res.ok, res.code, reservation_id=str(a.reservation_id))
         return res

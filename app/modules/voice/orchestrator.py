@@ -8,14 +8,14 @@ from __future__ import annotations
 
 import uuid
 from dataclasses import dataclass
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from typing import Any
 
 from sqlalchemy import func, select, update
 from sqlalchemy.orm import Session
 
 from app.core.phone import mask_phone, normalize_phone
-from app.db.session import system_session
+from app.db.session import system_session, tenant_session
 from app.models import (
     BusinessCustomer,
     Call,
@@ -299,3 +299,27 @@ def end_call(db: Session, call: Call, *, transferred: bool = False) -> None:
         entity_id=call.id,
         details={"outcome": call.outcome, "duration": call.duration_seconds},
     )
+
+
+def close_stale_calls(max_idle_minutes: int = 15, now: datetime | None = None) -> int:
+    """End calls left "in progress" with no activity (caller hung up without a status event, a
+    closed browser tab, a lost webhook). Without this they would show as live calls for ever and
+    never get a summary or a review task. Run periodically by the worker."""
+    cutoff = (now or datetime.now(UTC)) - timedelta(minutes=max_idle_minutes)
+    with system_session() as db:
+        stale = db.execute(
+            select(Call.id, Call.business_id)
+            .where(Call.status == CallStatus.IN_PROGRESS, Call.updated_at < cutoff)
+            .limit(200)
+        ).all()
+    closed = 0
+    for call_id, business_id in stale:
+        with tenant_session(business_id) as db:
+            call = get_call(db, business_id, call_id)
+            if call is None or call.status != CallStatus.IN_PROGRESS:
+                continue
+            _append(db, call, Speaker.SYSTEM, "Call closed automatically after inactivity.")
+            end_call(db, call)
+            db.commit()
+            closed += 1
+    return closed

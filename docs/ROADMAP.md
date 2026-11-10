@@ -6,14 +6,21 @@ history, policies), English voice agent with browser simulator, mock telephony &
 transactional outbox, knowledge FTS, handoff/tasks, recordings with signed URLs, retention & erasure,
 audit & metering, Excel import/export, Streamlit dashboard (12 pages), 61 tests, CI workflow, docs.
 
+### Review pass (2026-11-10) ✅
+28 defects fixed with regression tests (96 tests total); see REVIEW.md. Added: guest status flow
+(seated / completed / no-show), stale-call sweeper, readiness check, phone capture for callers with
+no caller ID, cancellation-policy answers, stall guard.
+
 ## Milestone 2 — hardening & operations
+- Open items from REVIEW.md section 2, starting with: cross-call verification throttle, webhook
+  replay protection, duplicate-booking policy, pagination
 - Refresh tokens + revocation, MFA for owners, invitation acceptance flow
-- Redis-backed rate limiting; stale-call sweeper; outbox/worker metrics & alarms
+- Redis-backed rate limiting; outbox/worker metrics & alarms
 - Sentry + OpenTelemetry; pip-audit/Dependabot; container scanning
 - Claude NLU evaluation set (transcript corpus → intent/slot accuracy), then enable per tenant
 - LLM-written call summaries (opt-in, PII-minimised prompt), stored alongside deterministic summary
 - Knowledge: embeddings (pgvector) hybrid retrieval, document upload (PDF menus/price lists) to S3
-- Reservation features: table combining, waitlist, no-show/seated status flow from dashboard, deposits
+- Reservation features: table combining, waitlist, deposits
 - Overnight opening windows; per-resource schedules (practitioner shifts for clinics/salons)
 
 ## Milestone 3 — real telephony & messaging (needs credentials and approval)

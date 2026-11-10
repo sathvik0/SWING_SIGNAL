@@ -70,8 +70,11 @@ class Settings(BaseSettings):
 @lru_cache
 def get_settings() -> Settings:
     settings = Settings()
-    if settings.is_production:
+    if settings.environment in ("staging", "production"):
+        # Any internet-reachable deployment must have its own secrets, not the checked-in defaults.
         for name in ("jwt_secret", "url_signing_secret", "telephony_webhook_secret"):
             if getattr(settings, name).get_secret_value().startswith("dev-only"):
-                raise RuntimeError(f"RCP_{name.upper()} must be set in production")
+                raise RuntimeError(f"RCP_{name.upper()} must be set in {settings.environment}")
+        if settings.database_url_app.split("@")[0].rsplit(":", 1)[-1].endswith("_dev"):
+            raise RuntimeError("RCP_DATABASE_URL_APP still uses a development password")
     return settings

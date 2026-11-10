@@ -24,6 +24,8 @@ class ErrorCode:
     IDEMPOTENCY_CONFLICT = "IDEMPOTENCY_CONFLICT"
     FORBIDDEN = "FORBIDDEN"
     NO_CHANGES = "NO_CHANGES"
+    INVALID_TRANSITION = "INVALID_TRANSITION"
+    NO_SUITABLE_RESOURCE = "NO_SUITABLE_RESOURCE"
 
 
 class Actor(BaseModel):
@@ -92,6 +94,11 @@ class ModifyReservationIn(BaseModel):
 
 class CancelReservationIn(BaseModel):
     reason: str | None = Field(default=None, max_length=255)
+    expected_version: int | None = None
+
+
+class StatusChangeIn(BaseModel):
+    status: Literal["seated", "completed", "no_show", "confirmed"]
     expected_version: int | None = None
 
 

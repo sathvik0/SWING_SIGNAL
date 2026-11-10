@@ -16,6 +16,8 @@
 - ✅ Composite tenant foreign keys prevent cross-tenant references
 - ✅ Voice tenant derived only from the dialed number; tool args forbid extra fields (no tenant selector)
 - ✅ Adversarial tests: prompt-injection utterances, foreign confirmation codes, foreign reservation IDs, injected `business_id`, foreign phone numbers in the simulator, cross-tenant knowledge leakage
+- ✅ A test fails if any table with `business_id` lacks RLS; default privileges cover future tables
+- ✅ API role cannot insert or delete businesses or users
 - ⬜ GUC-based RLS protects against missing filters, not SQL injection; keep all SQL parameterised (current code is)
 
 ## Voice agent safety
@@ -37,12 +39,14 @@
 - ✅ Message templates rendered with `string.Template` (no attribute access)
 
 ## Secrets & platform
-- ✅ Secrets only via environment (`RCP_*`); production refuses to start with dev defaults
+- ✅ Secrets only via environment (`RCP_*`); staging and production refuse to start with dev defaults
 - ✅ No secrets in the Streamlit frontend (it holds only the user's access token server-side)
 - ✅ Webhooks (telephony, delivery status) verified with HMAC-SHA256
 - ✅ Security headers (nosniff, frame deny, referrer, permissions policy), strict CORS allow-list, request IDs
 - ✅ Append-only audit log (DB grants), audit on config/hours/team/reservation/recording/export events
 - ✅ In-process rate limiting (API + login + per-call turns)
+- ✅ Erased customers receive no queued messages; inbound webhooks are idempotent on provider retries
+- ⬜ Webhook replay protection (signed timestamp); cross-call throttle on confirmation-code attempts
 - ⬜ Distributed rate limiting (Redis) for multi-instance; WAF rules
 - ⬜ Dependency scanning (pip-audit / Dependabot), container image scanning, SAST in CI
 - ⬜ Penetration test before public launch

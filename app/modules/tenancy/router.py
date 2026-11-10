@@ -17,6 +17,7 @@ from app.models import (
     MembershipStatus,
     PhoneNumber,
     ReservationResource,
+    User,
 )
 from app.modules.admin.service import add_member, get_or_create_user
 from app.modules.audit.service import record_audit
@@ -295,6 +296,9 @@ class MemberOut(BaseModel):
     full_name: str
     role: str
     status: str
+    # True when the email already had an account: it was linked as-is and the temporary password
+    # in the request was NOT applied (the person keeps their existing password).
+    existing_account: bool = False
 
 
 class MemberIn(BaseModel):
@@ -326,9 +330,10 @@ def add_team_member(body: MemberIn, ctx: TenantContext = Depends(require(P.TEAM_
         raise HTTPException(422, f"role must be one of {sorted(SYSTEM_ROLES)}")
     # Users are global identities; creating/looking one up by email is a system operation.
     with system_session() as sdb:
+        already = sdb.scalar(select(User.id).where(User.email == body.email)) is not None
         user = get_or_create_user(sdb, body.email, body.full_name, body.temporary_password)
         sdb.commit()
-        user_id = user.id
+        user_id, email, full_name = user.id, user.email, user.full_name
     existing = ctx.db.scalar(
         select(BusinessUser).where(
             BusinessUser.business_id == ctx.business_id, BusinessUser.user_id == user_id
@@ -345,17 +350,18 @@ def add_team_member(body: MemberIn, ctx: TenantContext = Depends(require(P.TEAM_
         action="team.member_added",
         entity_type="business_user",
         entity_id=m.id,
-        details={"role": body.role},
+        details={"role": body.role, "existing_account": already},
         ip=ctx.ip,
     )
     ctx.db.commit()
     return MemberOut(
         membership_id=m.id,
         user_id=user_id,
-        email=body.email,
-        full_name=body.full_name,
+        email=email,
+        full_name=full_name,
         role=body.role,
         status=MembershipStatus.ACTIVE.value,
+        existing_account=already,
     )
 
 

@@ -21,9 +21,9 @@ hotel uses the same engine with a different booking policy, resource types and k
 | `app/static/simulator.html` | Browser voice simulator (speech in/out, barge-in, optional recording) |
 | `dashboard/` | Streamlit admin dashboard (12 pages) |
 | `migrations/` | Alembic migrations: schema, RLS policies, grants, seed roles |
-| `tests/` | 61 pytest tests against real PostgreSQL |
+| `tests/` | 96 pytest tests against real PostgreSQL |
 | `scripts/` | DB bootstrap SQL, demo seed |
-| `docs/` | [Architecture](docs/ARCHITECTURE.md) · [Database](docs/DATABASE.md) · [Integrations](docs/INTEGRATIONS.md) · [Security checklist](docs/SECURITY_CHECKLIST.md) · [AWS plan](docs/AWS_DEPLOYMENT.md) · [Roadmap](docs/ROADMAP.md) · [Test results](docs/TEST_RESULTS.md) |
+| `docs/` | [Architecture](docs/ARCHITECTURE.md) · [Database](docs/DATABASE.md) · [Integrations](docs/INTEGRATIONS.md) · [Security checklist](docs/SECURITY_CHECKLIST.md) · [AWS plan](docs/AWS_DEPLOYMENT.md) · [Roadmap](docs/ROADMAP.md) · [Test results](docs/TEST_RESULTS.md) · [Review findings](docs/REVIEW.md) |
 
 `script1.py` is an unrelated 2019 hackathon script that was already in the repository. It is kept
 unchanged.

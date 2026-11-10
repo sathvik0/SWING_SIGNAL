@@ -31,6 +31,7 @@ from app.modules.voice.responses import (
 )
 from app.modules.voice.tools import VoiceTools
 
+_REPEAT = re.compile(r"what|sorry|pardon|come again|repeat( that)?|say (that|it) again|excuse me|huh")
 _ORDINALS = {"first": 0, "1st": 0, "second": 1, "2nd": 1, "third": 2, "3rd": 2, "last": -1}
 
 
@@ -41,6 +42,7 @@ class DialogueState:
     time: dict[str, Any] | None = None
     party_size: int | None = None
     name: str | None = None
+    phone: str | None = None  # asked for only when the call has no caller ID
     code: str | None = None
     new_date: str | None = None
     new_time: dict[str, Any] | None = None
@@ -51,6 +53,7 @@ class DialogueState:
     expecting: Expecting = None
     offered: list[str] = field(default_factory=list)
     misunderstandings: int = 0
+    stalls: int = 0  # consecutive turns that changed nothing
     intents_seen: list[str] = field(default_factory=list)
     completed: list[str] = field(default_factory=list)
     verified_ids: list[str] = field(default_factory=list)
@@ -66,7 +69,7 @@ class DialogueState:
         return cls(**{k: v for k, v in (d or {}).items() if k in known})
 
     def reset_task(self) -> None:
-        keep_name, keep_verified = self.name, self.verified_ids
+        keep_name, keep_verified, keep_phone = self.name, self.verified_ids, self.phone
         for f in (
             "intent",
             "date",
@@ -82,7 +85,7 @@ class DialogueState:
         ):
             setattr(self, f, None)
         self.verify_attempts, self.offered = 0, []
-        self.name, self.verified_ids = keep_name, keep_verified
+        self.name, self.verified_ids, self.phone = keep_name, keep_verified, keep_phone
 
 
 @dataclass
@@ -109,6 +112,7 @@ class ReceptionistAgent:
         self.s = DialogueState.from_dict(state)
         self.lang = config.agent.language
         self.noun = config.booking.booking_noun
+        self._answered = False  # set when this turn answered an information question
 
     # ------------------------------------------------------------------ public
     def greeting(self) -> str:
@@ -126,7 +130,32 @@ class ReceptionistAgent:
         self.s.verified_ids = sorted(str(x) for x in self.tools.verified)
         return asdict(self.s)
 
+    def _progress(self) -> tuple[Any, ...]:
+        s = self.s
+        return (
+            s.intent, s.date, str(s.time), s.party_size, s.name, s.phone, s.code, s.new_date, str(s.new_time),
+            s.new_party_size, s.reservation_id, s.pending is None, len(s.completed), s.verify_attempts,
+            s.expecting, s.follow_up,
+        )  # fmt: skip
+
     def handle(self, text: str) -> TurnResult:
+        """One caller turn. Wraps the policy with a stall guard: if consecutive turns make no
+        progress (the same question keeps being asked), offer a person instead of looping."""
+        before = self._progress()
+        self._answered = False
+        result = self._handle(text)
+        s = self.s
+        if result.ended or self._answered or self._progress() != before:
+            s.stalls = 0
+            return result
+        s.stalls += 1
+        if s.stalls >= self.config.agent.escalate_after_misunderstandings and s.expecting != "offer_human":
+            s.stalls = 0
+            s.follow_up = True
+            return self._say(t("offer_human", self.lang), expecting="offer_human")
+        return result
+
+    def _handle(self, text: str) -> TurnResult:
         s = self.s
         s.turns += 1
         text = (text or "").strip()[:1000]
@@ -151,6 +180,7 @@ class ReceptionistAgent:
                 "new_time",
                 "new_party_size",
                 "confirmation_code",
+                "phone",
             )
         )
 
@@ -164,8 +194,11 @@ class ReceptionistAgent:
         if s.expecting == "offer_human":
             if nlu.affirm:
                 return self._transfer("Agent could not resolve the request.")
-            if nlu.deny:
+            if nlu.deny and not has_info:
                 s.misunderstandings = 0
+                if s.intent:  # they would rather continue with the assistant: pick the task back up
+                    s.expecting = None
+                    return self._step()
                 return self._say(t("anything_else", self.lang), expecting="anything_else")
 
         if s.expecting == "confirm" and s.pending:
@@ -191,14 +224,45 @@ class ReceptionistAgent:
         if nlu.intent == "goodbye" and not has_info:
             return self._end()
 
+        if _REPEAT.fullmatch(text.lower().strip(" ?.!")):
+            self._answered = True  # "sorry?" / "what?" asks us to say it again, it is not a new request
+            return self._say(s.last_prompt or t("how_can_i_help", self.lang), s.expecting)
+        if nlu.intent == "thanks" and not has_info:
+            if s.expecting == "anything_else" or (s.intent is None and s.turns > 1):
+                return self._end()
+            self._answered = True
+            return self._say(self._p(t("welcome", self.lang), s.last_prompt or ""), s.expecting)
+        if nlu.intent == "greeting" and not has_info:
+            self._answered = True
+            follow = s.last_prompt if (s.intent and s.last_prompt) else t("how_can_i_help", self.lang)
+            return self._say(self._p(t("hello", self.lang), follow), s.expecting)
+        if (
+            s.expecting == "code"
+            and nlu.confirmation_code is None
+            and re.search(
+                r"\b(don'?t|do not|no|forgot|forgotten|lost|can'?t|cannot|not sure)\b", text.lower()
+            )
+        ):
+            # Without the code we cannot verify the caller: hand over rather than keep asking.
+            s.follow_up = True
+            return self._say(t("no_code", self.lang, noun=self.noun), expecting="offer_human")
+
         prefix = ""
         if nlu.intent == "ask_hours":
             prefix = self._hours_answer()
+        elif nlu.intent == "ask_cancellation_policy":
+            self.tools._log("answer_cancellation_policy", True, "OK")
+            prefix = self.config.cancellation.policy_text
         elif nlu.intent == "ask_location":
             prefix = self._location_answer()
         elif nlu.intent == "question" and not has_info:
             answer = self.tools.execute("answer_question", {"question": text[:500]})
             if answer is None:
+                if s.intent and s.expecting and s.expecting != "anything_else" and s.last_prompt:
+                    # Mid-task: admit we don't know, then carry on with the question we were asking.
+                    self._answered = True
+                    base = s.last_prompt.removeprefix(t("kb_unknown_short", self.lang)).strip()
+                    return self._say(f"{t('kb_unknown_short', self.lang)} {base}", s.expecting)
                 s.follow_up = True
                 return self._say(t("kb_unknown", self.lang), expecting="offer_human")
             prefix = t("kb_answer", self.lang, answer=answer)
@@ -209,6 +273,7 @@ class ReceptionistAgent:
         self._merge(nlu, text)
 
         if prefix:
+            self._answered = True
             s.misunderstandings = 0
             if s.intent is None:
                 return self._say(f"{prefix} {t('anything_else', self.lang)}", expecting="anything_else")
@@ -286,6 +351,8 @@ class ReceptionistAgent:
                 s.party_size = nlu.party_size
         if nlu.name:
             s.name = nlu.name
+        if nlu.phone:
+            s.phone = nlu.phone
         if nlu.confirmation_code:
             s.code = nlu.confirmation_code
 
@@ -325,20 +392,26 @@ class ReceptionistAgent:
             return self._say(self._p(prefix, t("ask_time_ampm", self.lang, hour=h)), expecting="time")
         if not s.party_size:
             return self._say(self._p(prefix, t("ask_party", self.lang)), expecting="party_size")
-        if not s.name:
-            return self._say(self._p(prefix, t("ask_name", self.lang, noun=self.noun)), expecting="name")
+        # Check the slot before collecting personal details, so a caller is never asked for a name
+        # and number for a time that turns out to be closed, full or too large.
         res = self.tools.execute(
             "check_availability",
             {"on_date": on.isoformat(), "party_size": s.party_size, "preferred_time": at.isoformat()},
         )
         when = spoken_when(datetime.combine(on, at, self.tz), self.now)
+        if res.ok and not s.name:
+            return self._say(self._p(prefix, t("ask_name", self.lang, noun=self.noun)), expecting="name")
+        if res.ok and not self.tools.ctx.caller_phone and not s.phone:
+            return self._say(self._p(prefix, t("ask_phone", self.lang, noun=self.noun)), expecting="phone")
         if res.ok:
             starts = datetime.combine(on, at, self.tz)
             s.pending = {
                 "action": "create",
+                "token": uuid.uuid4().hex[:16],
                 "starts_at": starts.isoformat(),
                 "party_size": s.party_size,
                 "name": s.name,
+                "phone": s.phone,
             }
             return self._say(
                 self._p(
@@ -363,6 +436,14 @@ class ReceptionistAgent:
         target_time = "new_time" if s.intent == "modify" else "time"
         target_date = "new_date" if s.intent == "modify" else "date"
         expecting: Expecting = "change" if s.intent == "modify" else "time"
+        if code == ErrorCode.NO_SUITABLE_RESOURCE:
+            # No table/room of that size exists: another time cannot help, a person can.
+            if s.intent == "modify":
+                s.new_party_size = None
+            else:
+                s.party_size = None
+            s.follow_up = True
+            return self._say(self._p(prefix, t("large_party", self.lang)), expecting="offer_human")
         if code == ErrorCode.UNAVAILABLE and alternatives:
             s.offered = [a.starts_at.isoformat() for a in alternatives]
             setattr(s, target_time, None)
@@ -478,6 +559,7 @@ class ReceptionistAgent:
         if res.ok:
             s.pending = {
                 "action": "modify",
+                "token": uuid.uuid4().hex[:16],
                 "reservation_id": str(r.id),
                 "starts_at": new_start.isoformat(),
                 "party_size": party,
@@ -516,7 +598,7 @@ class ReceptionistAgent:
             if a["late"] and a["fee_text"]
             else t("cancel_free", self.lang, noun=self.noun)
         )
-        s.pending = {"action": "cancel", "reservation_id": str(r.id)}
+        s.pending = {"action": "cancel", "token": uuid.uuid4().hex[:16], "reservation_id": str(r.id)}
         return self._say(
             self._p(
                 prefix,
@@ -541,7 +623,13 @@ class ReceptionistAgent:
         if action == "create":
             res = self.tools.execute(
                 "create_reservation",
-                {"starts_at": p["starts_at"], "party_size": p["party_size"], "customer_name": p["name"]},
+                {
+                    "starts_at": p["starts_at"],
+                    "party_size": p["party_size"],
+                    "customer_name": p["name"],
+                    "customer_phone": p.get("phone"),
+                    "request_token": p.get("token"),
+                },
             )
             if res.ok and res.reservation:
                 r = res.reservation
@@ -565,6 +653,7 @@ class ReceptionistAgent:
                     "reservation_id": p["reservation_id"],
                     "starts_at": p["starts_at"],
                     "party_size": p["party_size"],
+                    "request_token": p.get("token"),
                 },
             )
             if res.ok and res.reservation:
@@ -582,7 +671,9 @@ class ReceptionistAgent:
                     expecting="anything_else",
                 )
         elif action == "cancel":
-            res = self.tools.execute("cancel_reservation", {"reservation_id": p["reservation_id"]})
+            res = self.tools.execute(
+                "cancel_reservation", {"reservation_id": p["reservation_id"], "request_token": p.get("token")}
+            )
             if res.ok and res.reservation:
                 s.completed.append("reservation_cancelled")
                 when = spoken_when(res.reservation.starts_at.astimezone(self.tz), self.now)

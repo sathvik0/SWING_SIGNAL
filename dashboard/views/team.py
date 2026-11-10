@@ -3,6 +3,8 @@ import pandas as pd
 import streamlit as st
 
 st.title("Team Management")
+if notice := st.session_state.pop("team_notice", None):
+    st.info(notice)
 team = api.get("/team")
 st.dataframe(
     pd.DataFrame(team).drop(columns=["membership_id", "user_id"]), hide_index=True, use_container_width=True
@@ -18,9 +20,14 @@ with st.form("add", clear_on_submit=True):
     pw = st.text_input("Temporary password (min 10 chars)", type="password")
     if st.form_submit_button("Add", type="primary"):
         try:
-            api.post(
+            out = api.post(
                 "/team", json={"email": email, "full_name": name, "role": role, "temporary_password": pw}
             )
+            if out.get("existing_account"):
+                st.session_state["team_notice"] = (
+                    f"{out['email']} already had an account, so it was linked as it is. "
+                    "The temporary password was not applied; they sign in with their existing password."
+                )
             st.rerun()
         except api.ApiError as e:
             api.show_error(e)

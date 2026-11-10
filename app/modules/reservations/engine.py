@@ -207,7 +207,7 @@ class ReservationEngine:
                 if res.min_capacity <= party_size <= res.max_capacity and res.id not in busy
             ]
             return (bool(fitting), len(fitting), fitting[0] if fitting else None)
-        capacity = capacity_override or self.config.booking.pooled_capacity
+        capacity = capacity_override if capacity_override is not None else self.config.booking.pooled_capacity
         # Peak concurrent occupancy within [start, end) via sweep line.
         events: list[tuple[datetime, int]] = []
         for r in overlapping:
@@ -221,10 +221,23 @@ class ReservationEngine:
         remaining = capacity - peak
         return (remaining >= party_size, max(remaining, 0), None)
 
+    def _no_resource_fits(self, resources: list[ReservationResource], party_size: int) -> bool:
+        """True when no single resource could ever take this party, on any date. Reporting this as
+        "fully booked" would send the caller hunting for another time that cannot exist."""
+        return self.config.booking.capacity_mode == "resources" and not any(
+            res.min_capacity <= party_size <= res.max_capacity for res in resources
+        )
+
+    def _no_fit_message(self, party_size: int) -> str:
+        label = self.config.booking.resource_label
+        return f"We don't have a single {label} for a group of {party_size}; our team can arrange it."
+
     def _validate(
-        self, loc: BusinessLocation, start: datetime, end: datetime, party_size: int
+        self, loc: BusinessLocation, start: datetime, end: datetime, party_size: int, *, staff: bool = False
     ) -> tuple[str, str, int | None]:
-        """Policy validation. Returns (code, message, capacity_override)."""
+        """Policy validation. Returns (code, message, capacity_override).
+        Staff may book inside the minimum-notice window (walk-ins, phone bookings at the desk);
+        every other rule applies to everyone."""
         bp = self.config.booking
         if not bp.min_party_size <= party_size <= bp.max_party_size:
             return (
@@ -235,7 +248,7 @@ class ReservationEngine:
         now = self._now()
         if start <= now:
             return ErrorCode.INVALID_DATE, "That time is in the past.", None
-        if start < now + timedelta(minutes=bp.min_lead_time_minutes):
+        if not staff and start < now + timedelta(minutes=bp.min_lead_time_minutes):
             return (
                 ErrorCode.TOO_SOON,
                 f"Bookings need at least {bp.min_lead_time_minutes} minutes notice.",
@@ -328,6 +341,9 @@ class ReservationEngine:
         day_start, day_end = windows[0][0], windows[-1][1]
         existing = self._active_reservations(loc.id, day_start, day_end, q.exclude_reservation_id)
         resources = self._resources(loc.id)
+        if self._no_resource_fits(resources, q.party_size):
+            base.code, base.message = ErrorCode.NO_SUITABLE_RESOURCE, self._no_fit_message(q.party_size)
+            return base
         now = self._now()
         step = timedelta(minutes=bp.slot_interval_minutes)
         slots: list[SlotOut] = []
@@ -528,7 +544,7 @@ class ReservationEngine:
         start = self._localize(loc, cmd.starts_at)
         duration = timedelta(minutes=cmd.duration_minutes or self.config.booking.default_duration_minutes)
         end = start + duration
-        code, msg, cap_override = self._validate(loc, start, end, cmd.party_size)
+        code, msg, cap_override = self._validate(loc, start, end, cmd.party_size, staff=actor.type == "user")
         if code != ErrorCode.OK:
             return OperationResult(ok=False, code=code, message=msg)
         if normalize_phone(cmd.customer.phone) is None:
@@ -541,6 +557,12 @@ class ReservationEngine:
             start, end, cmd.party_size, existing, resources, cap_override
         )
         if not available and not cmd.override_capacity:
+            if self._no_resource_fits(resources, cmd.party_size):
+                return OperationResult(
+                    ok=False,
+                    code=ErrorCode.NO_SUITABLE_RESOURCE,
+                    message=self._no_fit_message(cmd.party_size),
+                )
             alts = self.check_availability(
                 AvailabilityQuery(
                     location_id=loc.id,
@@ -667,7 +689,9 @@ class ReservationEngine:
         resource = r.resource
         is_override = r.is_override
         if "starts_at" in changes or "party_size" in changes:
-            code, msg, cap_override = self._validate(loc, new_start, new_end, new_party)
+            code, msg, cap_override = self._validate(
+                loc, new_start, new_end, new_party, staff=actor.type == "user"
+            )
             if code != ErrorCode.OK:
                 return OperationResult(ok=False, code=code, message=msg)
             existing = self._active_reservations(loc.id, new_start, new_end, r.id)
@@ -676,6 +700,10 @@ class ReservationEngine:
                 new_start, new_end, new_party, existing, resources, cap_override
             )
             if not available and not cmd.override_capacity:
+                if self._no_resource_fits(resources, new_party):
+                    return OperationResult(
+                        ok=False, code=ErrorCode.NO_SUITABLE_RESOURCE, message=self._no_fit_message(new_party)
+                    )
                 alts = self.check_availability(
                     AvailabilityQuery(
                         location_id=loc.id,
@@ -727,6 +755,62 @@ class ReservationEngine:
             message="Reservation updated.",
             reservation=reservation_out(r),
             details={"changes": changes},
+        )
+
+    # Allowed staff-driven lifecycle moves. Cancellation has its own operation (policy + notification).
+    _TRANSITIONS: dict[str, set[str]] = {
+        "confirmed": {"seated", "no_show", "completed"},
+        "seated": {"completed", "confirmed"},
+        "no_show": {"confirmed"},
+    }
+
+    def set_status(
+        self, reservation_id: uuid.UUID, new_status: str, actor: Actor, expected_version: int | None = None
+    ) -> OperationResult:
+        """Front-of-house status changes (arrived, finished, did not show). Staff only."""
+        if actor.type != "user":
+            return OperationResult(
+                ok=False, code=ErrorCode.FORBIDDEN, message="Only staff can change status."
+            )
+        r = self.get_reservation(reservation_id, for_update=True)
+        if r is None:
+            return OperationResult(ok=False, code=ErrorCode.NOT_FOUND, message="Reservation not found.")
+        old = r.status.value
+        if expected_version is not None and expected_version != r.version:
+            return OperationResult(
+                ok=False,
+                code=ErrorCode.VERSION_CONFLICT,
+                message="Reservation was changed by someone else; reload and retry.",
+            )
+        if new_status not in self._TRANSITIONS.get(old, set()):
+            return OperationResult(
+                ok=False, code=ErrorCode.INVALID_TRANSITION, message=f"Cannot change {old} to {new_status}."
+            )
+        try:
+            with self.db.begin_nested():
+                r.status = ReservationStatus(new_status)
+                r.version += 1
+                self.db.flush()
+        except IntegrityError:
+            # Re-activating (e.g. undoing a no-show) can collide with a booking made since.
+            self.db.expire(r)
+            return OperationResult(
+                ok=False, code=ErrorCode.UNAVAILABLE, message="That table has been booked by someone else."
+            )
+        self._history(r, "status_changed", actor, {"status": [old, new_status]}, None)
+        record_audit(
+            self.db,
+            business_id=self.business_id,
+            actor_type=actor.type,
+            actor_id=actor.id,
+            action="reservation.status_changed",
+            entity_type="reservation",
+            entity_id=r.id,
+            details={"from": old, "to": new_status},
+            ip=actor.ip,
+        )
+        return OperationResult(
+            ok=True, code=ErrorCode.OK, message=f"Marked {new_status}.", reservation=reservation_out(r)
         )
 
     def cancel_reservation(

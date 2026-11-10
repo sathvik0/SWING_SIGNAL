@@ -15,6 +15,7 @@ from app.models import (
     CallTranscript,
     Customer,
     Notification,
+    NotificationStatus,
     Reservation,
 )
 from app.modules.audit.service import record_audit
@@ -166,6 +167,18 @@ def erase_customer(customer_id: uuid.UUID, ctx: TenantContext = Depends(require(
         update(Call)
         .where(Call.business_id == ctx.business_id, Call.id.in_(call_ids))
         .values(from_number=None, dialogue_state={})
+    )
+    # Undelivered messages are cancelled first, then every message is scrubbed of contact data.
+    ctx.db.execute(
+        update(Notification)
+        .where(
+            Notification.business_id == ctx.business_id,
+            Notification.customer_id == c.id,
+            Notification.status.in_([NotificationStatus.PENDING, NotificationStatus.SENDING]),
+        )
+        .values(
+            status=NotificationStatus.FAILED, last_error="cancelled: customer data erased", locked_until=None
+        )
     )
     ctx.db.execute(
         update(Notification)

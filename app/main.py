@@ -1,12 +1,15 @@
 from __future__ import annotations
 
 import logging
+import time
 import uuid
 from pathlib import Path
 
 from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, JSONResponse
+from sqlalchemy import text
+from sqlalchemy.exc import IntegrityError
 from starlette.middleware.base import BaseHTTPMiddleware, RequestResponseEndpoint
 from starlette.responses import Response
 
@@ -14,6 +17,7 @@ from app.core.config import get_settings
 from app.core.errors import DomainError
 from app.core.logging import business_id_var, configure_logging, request_id_var
 from app.core.ratelimit import limiter
+from app.db.session import app_engine
 from app.modules.admin.router import router as admin_router
 from app.modules.auth.router import router as auth_router
 from app.modules.customers.router import router as customers_router
@@ -38,6 +42,7 @@ class RequestContextMiddleware(BaseHTTPMiddleware):
         client = request.client.host if request.client else "unknown"
         if not limiter.check(f"api:{client}", get_settings().rate_limit_api_per_minute):
             return JSONResponse({"detail": "Rate limit exceeded"}, status_code=429)
+        started = time.perf_counter()
         response = await call_next(request)
         response.headers["X-Request-ID"] = rid[:64]
         response.headers["X-Content-Type-Options"] = "nosniff"
@@ -53,6 +58,7 @@ class RequestContextMiddleware(BaseHTTPMiddleware):
                     "method": request.method,
                     "path": request.url.path,
                     "status": response.status_code,
+                    "duration_ms": round((time.perf_counter() - started) * 1000, 1),
                 }
             },
         )
@@ -82,6 +88,15 @@ def create_app() -> FastAPI:
             {"detail": {"code": exc.code, "message": exc.message, **exc.details}}, status_code=exc.http_status
         )
 
+    @app.exception_handler(IntegrityError)
+    async def _conflict(_: Request, exc: IntegrityError) -> JSONResponse:
+        # Unique/foreign-key/check violations are client conflicts, not server faults. No SQL is echoed.
+        log.warning("integrity_error", extra={"extra_fields": {"error": type(exc.orig).__name__}})
+        return JSONResponse(
+            {"detail": "The change conflicts with existing data (duplicate or invalid reference)."},
+            status_code=409,
+        )
+
     @app.exception_handler(Exception)
     async def _unhandled(_: Request, exc: Exception) -> JSONResponse:
         log.exception("unhandled_error")
@@ -107,6 +122,17 @@ def create_app() -> FastAPI:
     @app.get("/healthz", include_in_schema=False)
     def healthz() -> dict[str, str]:
         return {"status": "ok"}
+
+    @app.get("/readyz", include_in_schema=False)
+    def readyz() -> JSONResponse:
+        """Readiness: verifies the database is reachable (use for load-balancer health checks)."""
+        try:
+            with app_engine().connect() as conn:
+                conn.execute(text("SELECT 1"))
+        except Exception:
+            log.exception("readiness_check_failed")
+            return JSONResponse({"status": "unavailable"}, status_code=503)
+        return JSONResponse({"status": "ready"})
 
     @app.get("/simulator", include_in_schema=False)
     def simulator() -> FileResponse:

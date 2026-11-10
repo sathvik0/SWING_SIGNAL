@@ -16,6 +16,7 @@ from sqlalchemy.orm import Session
 
 from app.core.config import get_settings
 from app.core.logging import configure_logging, log_event
+from app.core.phone import normalize_phone
 from app.db.session import system_session
 from app.models import DeliveryStatus, Notification, NotificationDelivery, NotificationStatus
 from app.modules.notifications.providers import (
@@ -62,6 +63,11 @@ def _claim(db: Session, batch_size: int, now: datetime) -> list[Notification]:
 def _deliver(db: Session, n: Notification, now: datetime) -> None:
     s = get_settings()
     provider = get_provider(n.channel.value)
+    if normalize_phone(n.recipient) != n.recipient:
+        # e.g. the customer was erased after the message was queued: never dispatch.
+        n.status, n.last_error, n.locked_until = NotificationStatus.FAILED, "recipient unavailable", None
+        db.commit()
+        return
     try:
         cfg = load_config(db, n.business_id)
         body = render(cfg.templates.get(n.template_key, ""), n.payload)
@@ -117,6 +123,25 @@ def _deliver(db: Session, n: Notification, now: datetime) -> None:
     )
 
 
+def _record_unexpected_failure(db: Session, notification_id: object, now: datetime, exc: Exception) -> None:
+    """A bug or bad data (not a provider error) must not leave the row stuck in SENDING and be
+    re-claimed for ever: count the attempt, back off, and give up at the attempt limit."""
+    s = get_settings()
+    n = db.get(Notification, notification_id, populate_existing=True)
+    if n is None:
+        return
+    n.last_error = f"unexpected: {type(exc).__name__}: {exc}"[:500]
+    n.locked_until = None
+    if n.attempts >= s.notification_max_attempts:
+        n.status = NotificationStatus.FAILED
+    else:
+        n.status = NotificationStatus.PENDING
+        n.next_attempt_at = now + timedelta(
+            seconds=s.notification_base_backoff_seconds * 2 ** (n.attempts - 1)
+        )
+    db.commit()
+
+
 def process_outbox(batch_size: int = 50, now: datetime | None = None) -> int:
     """Process one batch. Returns the number of notifications attempted."""
     now = now or datetime.now(UTC)
@@ -125,9 +150,10 @@ def process_outbox(batch_size: int = 50, now: datetime | None = None) -> int:
         for n in claimed:
             try:
                 _deliver(db, n, now)
-            except Exception:  # never let one bad message stop the batch
+            except Exception as exc:  # never let one bad message stop the batch
                 db.rollback()
                 log.exception("notification.unexpected_error", extra={"extra_fields": {"id": str(n.id)}})
+                _record_unexpected_failure(db, n.id, now, exc)
         return len(claimed)
 
 
@@ -168,16 +194,28 @@ def record_delivery_status(provider_message_id: str, status: str) -> bool:
 
 
 def main() -> None:  # pragma: no cover - process entrypoint
+    """Worker loop: outbox dispatch, stale-call sweep (every minute), retention purge (hourly).
+    A failing iteration (database restart, bad row) is logged and retried; the loop never exits."""
     from app.modules.recordings.retention import purge_expired
+    from app.modules.voice.orchestrator import close_stale_calls
 
     configure_logging(get_settings().log_level)
-    last_purge = 0.0
+    last_purge = last_sweep = 0.0
     while True:
-        if time.monotonic() - last_purge > 3600:
-            purge_expired()
-            last_purge = time.monotonic()
-        if process_outbox() == 0:
-            time.sleep(2)
+        try:
+            if time.monotonic() - last_purge > 3600:
+                last_purge = time.monotonic()
+                purge_expired()
+            if time.monotonic() - last_sweep > 60:
+                last_sweep = time.monotonic()
+                closed = close_stale_calls()
+                if closed:
+                    log_event(log, "calls.stale_closed", count=closed)
+            if process_outbox() == 0:
+                time.sleep(2)
+        except Exception:
+            log.exception("worker.iteration_failed")
+            time.sleep(5)
 
 
 if __name__ == "__main__":  # pragma: no cover

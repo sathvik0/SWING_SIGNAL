@@ -17,7 +17,7 @@ from sqlalchemy import select
 from app.core.config import get_settings
 from app.core.ratelimit import enforce
 from app.db.session import tenant_session
-from app.models import Call, CallStatus
+from app.models import Call, CallStatus, CallTranscript
 from app.modules.auth.deps import TenantContext, require
 from app.modules.auth.permissions import P
 from app.modules.telephony.providers import get_telephony
@@ -117,6 +117,24 @@ async def telephony_inbound(provider_name: str, request: Request) -> dict[str, A
     if routed is None:
         raise HTTPException(404, "Number not configured")
     with tenant_session(routed.business_id) as db:
+        # Providers retry webhooks: a repeated inbound event must return the same call, not fail.
+        existing = db.scalar(
+            select(Call).where(
+                Call.business_id == routed.business_id,
+                Call.provider == provider_name,
+                Call.provider_call_id == inbound.provider_call_id,
+            )
+        )
+        if existing is not None:
+            first = db.scalar(
+                select(CallTranscript.text)
+                .where(
+                    CallTranscript.business_id == routed.business_id, CallTranscript.call_id == existing.id
+                )
+                .order_by(CallTranscript.sequence)
+                .limit(1)
+            )
+            return {"call_id": str(existing.id), "say": first or "", "duplicate": True}
         call, greeting = orch.start_call(
             db,
             routed,
