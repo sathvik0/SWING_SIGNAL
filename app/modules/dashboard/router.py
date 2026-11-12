@@ -118,7 +118,41 @@ def overview(
         location_id=loc.id, start=datetime.now(UTC), end=end, status="confirmed", limit=10
     )
     total_calls = sum(by_status.values())
+    # The value story for an owner: what the AI handled for them this week.
+    week_ago = datetime.now(UTC) - timedelta(days=7)
+    ai_week = db.execute(
+        select(func.count(), func.coalesce(func.sum(Reservation.party_size), 0)).where(
+            Reservation.business_id == bid,
+            Reservation.source == "voice",
+            Reservation.created_at >= week_ago,
+        )
+    ).one()
+    calls_week = db.scalar(
+        select(func.count()).select_from(Call).where(Call.business_id == bid, Call.started_at >= week_ago)
+    )
+    attention = db.scalars(
+        select(FollowUpTask)
+        .where(
+            FollowUpTask.business_id == bid,
+            FollowUpTask.status.in_([TaskStatus.OPEN, TaskStatus.IN_PROGRESS]),
+        )
+        .order_by(FollowUpTask.priority, FollowUpTask.due_at.nulls_last())
+        .limit(5)
+    )
     return {
+        "ai_bookings_7d": ai_week[0],
+        "ai_guests_7d": int(ai_week[1]),
+        "calls_7d": calls_week,
+        "needs_attention": [
+            {
+                "title": t.title,
+                "details": t.details,
+                "type": t.task_type.value,
+                "priority": t.priority,
+                "due_at": t.due_at.astimezone(tz).isoformat() if t.due_at else None,
+            }
+            for t in attention
+        ],
         "date": today.isoformat(),
         "location": loc.name,
         "reservations_today": res_today[0],
@@ -303,6 +337,7 @@ def list_tasks(status: str | None = None, ctx: TenantContext = Depends(require(P
     if status:
         stmt = stmt.where(FollowUpTask.status == status)
     rows = ctx.db.scalars(stmt.order_by(FollowUpTask.priority, FollowUpTask.due_at.nulls_last()).limit(500))
+    tz = ZoneInfo(default_location(ctx.db, ctx.business_id).timezone)
     return [
         {
             "id": str(t.id),
@@ -311,10 +346,10 @@ def list_tasks(status: str | None = None, ctx: TenantContext = Depends(require(P
             "title": t.title,
             "details": t.details,
             "priority": t.priority,
-            "due_at": t.due_at.isoformat() if t.due_at else None,
+            "due_at": t.due_at.astimezone(tz).isoformat() if t.due_at else None,
             "call_id": str(t.call_id) if t.call_id else None,
             "context": t.context,
-            "created_at": t.created_at.isoformat(),
+            "created_at": t.created_at.astimezone(tz).isoformat(),
         }
         for t in rows
     ]

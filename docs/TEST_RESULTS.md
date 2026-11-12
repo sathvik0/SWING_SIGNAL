@@ -5,8 +5,8 @@ constraints cannot be faithfully emulated on SQLite).
 
 ```
 $ pytest
-96 passed in ~26s   (test_api.py: 23, test_reservations.py: 19, test_voice_agent.py: 19,
-                     test_review_fixes.py: 35 - regression tests for docs/REVIEW.md)
+110 passed in ~33s  (test_api.py: 23, test_reservations.py: 19, test_voice_agent.py: 19,
+                     test_review_fixes.py: 49 - regression tests for REVIEW.md and PRODUCT_REVIEW.md)
 $ ruff check . && ruff format --check app tests scripts dashboard migrations
 All checks passed! / all files formatted
 $ mypy app

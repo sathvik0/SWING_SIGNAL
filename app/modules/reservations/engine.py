@@ -77,6 +77,14 @@ def _hash_payload(payload: dict[str, Any]) -> str:
 
 def reservation_out(r: Reservation) -> ReservationOut:
     out = ReservationOut.model_validate(r)
+    # Always express times in the location's own timezone. Staff read and edit these values; a UTC
+    # timestamp shown as "14:00" for a 7:30 PM booking is wrong to a person and dangerous to a form.
+    if r.location is not None:
+        tz = ZoneInfo(r.location.timezone)
+        out.starts_at, out.ends_at = r.starts_at.astimezone(tz), r.ends_at.astimezone(tz)
+        if out.cancelled_at is not None:
+            out.cancelled_at = out.cancelled_at.astimezone(tz)
+        out.timezone = r.location.timezone
     out.status = r.status.value if hasattr(r.status, "value") else str(r.status)
     out.source = r.source.value if hasattr(r.source, "value") else str(r.source)
     if r.customer is not None:
@@ -119,6 +127,20 @@ class ReservationEngine:
     def _localize(self, loc: BusinessLocation, dt: datetime) -> datetime:
         tz = self._tz(loc)
         return dt.replace(tzinfo=tz) if dt.tzinfo is None else dt.astimezone(tz)
+
+    def opening_windows(self, loc: BusinessLocation, on_date: date) -> list[Window]:
+        return self._windows(loc, on_date)[0]
+
+    def next_opening(self, loc: BusinessLocation, now: datetime) -> tuple[bool, datetime | None]:
+        """(open right now, start of the next opening window within 14 days)."""
+        local = now.astimezone(self._tz(loc))
+        for offset in range(15):
+            for ws, we in self.opening_windows(loc, local.date() + timedelta(days=offset)):
+                if ws <= now < we:
+                    return True, None
+                if ws > now:
+                    return False, ws
+        return False, None
 
     def _windows(self, loc: BusinessLocation, on_date: date) -> tuple[list[Window], int | None, str | None]:
         """Opening windows for a local date, honoring date-specific overrides."""

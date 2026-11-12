@@ -3,6 +3,7 @@ from datetime import date, datetime, time, timedelta
 from zoneinfo import ZoneInfo
 
 import api
+import fmt
 import pandas as pd
 import streamlit as st
 
@@ -28,12 +29,12 @@ if rows:
             [
                 {
                     "Code": r["confirmation_code"],
-                    "Start": r["starts_at"][:16].replace("T", " "),
+                    "When": fmt.when(r["starts_at"]),
                     "Party": r["party_size"],
                     "Name": r["customer_name"],
                     "Phone": r["customer_phone_masked"],
                     "Table": r["resource_name"],
-                    "Status": r["status"],
+                    "Status": fmt.label(r["status"], fmt.STATUSES),
                     "Source": r["source"],
                     "Override": "⚠️" if r["is_override"] else "",
                 }
@@ -95,7 +96,8 @@ if api.can("reservations:write"):
                 "Reservation",
                 active,
                 format_func=lambda x: (
-                    f"{x['confirmation_code']} · {x['customer_name']} · {x['starts_at'][:16]} · {x['status']}"
+                    f"{x['confirmation_code']} · {x['customer_name']} · {fmt.when(x['starts_at'])} · "
+                    f"{fmt.label(x['status'], fmt.STATUSES)}"
                 ),
             )
             detail = api.get(f"/reservations/{r['id']}")

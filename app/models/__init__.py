@@ -513,6 +513,12 @@ class Reservation(UUIDPk, Timestamps, Base):
         foreign_keys=[resource_id],
         primaryjoin="Reservation.resource_id == ReservationResource.id",
     )
+    location: Mapped[BusinessLocation] = relationship(
+        lazy="joined",
+        foreign_keys=[location_id],
+        primaryjoin="Reservation.location_id == BusinessLocation.id",
+        viewonly=True,
+    )
 
 
 class ReservationChangeHistory(UUIDPk, Timestamps, Base):

@@ -1,0 +1,10 @@
+[client]
+# Hide Streamlit's developer controls ("Deploy", rerun/settings menu) from business users.
+toolbarMode = "minimal"
+showErrorDetails = false
+
+[theme]
+primaryColor = "#0f766e"
+
+[browser]
+gatherUsageStats = false

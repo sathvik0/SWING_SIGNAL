@@ -2,8 +2,9 @@ from __future__ import annotations
 
 import hashlib
 import uuid
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, datetime, timedelta, tzinfo
 from typing import Any
+from zoneinfo import ZoneInfo
 
 from fastapi import APIRouter, Depends, File, HTTPException, Query, UploadFile
 from fastapi.responses import Response
@@ -12,7 +13,7 @@ from sqlalchemy import select
 from app.core.config import get_settings
 from app.core.phone import mask_phone
 from app.core.security import verify_signed_path
-from app.models import Call, CallRecording, CallSummary, CallTranscript, Customer
+from app.models import BusinessLocation, Call, CallRecording, CallSummary, CallTranscript, Customer
 from app.modules.audit.service import record_audit
 from app.modules.auth.deps import TenantContext, require
 from app.modules.auth.permissions import P
@@ -41,7 +42,17 @@ _SERVE_TYPES = {
 }
 
 
-def _call_row(c: Call) -> dict[str, Any]:
+def _location_zones(ctx: TenantContext) -> dict[Any, ZoneInfo]:
+    rows = ctx.db.execute(
+        select(BusinessLocation.id, BusinessLocation.timezone).where(
+            BusinessLocation.business_id == ctx.business_id
+        )
+    ).all()
+    return {lid: ZoneInfo(tzname) for lid, tzname in rows}
+
+
+def _call_row(c: Call, zone: ZoneInfo | None = None) -> dict[str, Any]:
+    tz: tzinfo = zone or UTC
     return {
         "id": str(c.id),
         "location_id": str(c.location_id),
@@ -49,8 +60,8 @@ def _call_row(c: Call) -> dict[str, Any]:
         "customer_id": str(c.customer_id) if c.customer_id else None,
         "to_number": c.to_number,
         "status": c.status.value,
-        "started_at": c.started_at.isoformat(),
-        "ended_at": c.ended_at.isoformat() if c.ended_at else None,
+        "started_at": c.started_at.astimezone(tz).isoformat(),
+        "ended_at": c.ended_at.astimezone(tz).isoformat() if c.ended_at else None,
         "duration_seconds": c.duration_seconds,
         "detected_intent": c.detected_intent,
         "outcome": c.outcome,
@@ -94,9 +105,10 @@ def list_calls(
         if calls
         else {}
     )
+    zones = _location_zones(ctx)
     out = []
     for c in calls:
-        row = _call_row(c)
+        row = _call_row(c, zones.get(c.location_id))
         row["caller_name"] = names.get(c.customer_id) if c.customer_id else None
         s = summaries.get(c.id)
         row["summary"] = s.summary if s else None
@@ -125,7 +137,7 @@ def call_detail(call_id: uuid.UUID, ctx: TenantContext = Depends(require(P.CALLS
             )
         )
     )
-    out = _call_row(c)
+    out = _call_row(c, _location_zones(ctx).get(c.location_id))
     out["transcript"] = [
         {
             "seq": t.sequence,

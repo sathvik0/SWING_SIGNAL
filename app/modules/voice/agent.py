@@ -58,6 +58,7 @@ class DialogueState:
     completed: list[str] = field(default_factory=list)
     verified_ids: list[str] = field(default_factory=list)
     last_prompt: str | None = None
+    last_unanswered: str | None = None  # the caller's last question we could not answer
     turns: int = 0
     ended: bool = False
     transferred: bool = False
@@ -193,7 +194,11 @@ class ReceptionistAgent:
 
         if s.expecting == "offer_human":
             if nlu.affirm:
-                return self._transfer("Agent could not resolve the request.")
+                return self._transfer(
+                    f"Caller asked: {s.last_unanswered}"
+                    if s.last_unanswered
+                    else "The AI receptionist could not help with the caller's request."
+                )
             if nlu.deny and not has_info:
                 s.misunderstandings = 0
                 if s.intent:  # they would rather continue with the assistant: pick the task back up
@@ -232,6 +237,10 @@ class ReceptionistAgent:
                 return self._end()
             self._answered = True
             return self._say(self._p(t("welcome", self.lang), s.last_prompt or ""), s.expecting)
+        if nlu.intent == "question_opener":
+            self._answered = True
+            s.misunderstandings = 0
+            return self._say(t("what_to_know", self.lang), expecting=None)
         if nlu.intent == "greeting" and not has_info:
             self._answered = True
             follow = s.last_prompt if (s.intent and s.last_prompt) else t("how_can_i_help", self.lang)
@@ -264,6 +273,7 @@ class ReceptionistAgent:
                     base = s.last_prompt.removeprefix(t("kb_unknown_short", self.lang)).strip()
                     return self._say(f"{t('kb_unknown_short', self.lang)} {base}", s.expecting)
                 s.follow_up = True
+                s.last_unanswered = text[:200]
                 return self._say(t("kb_unknown", self.lang), expecting="offer_human")
             prefix = t("kb_answer", self.lang, answer=answer)
 
@@ -749,6 +759,16 @@ class ReceptionistAgent:
             self.s.ended = True
             return TurnResult(text=t("transferring", self.lang), ended=True, transferred=True)
         self.s.follow_up = True
+        if res.after_hours:
+            when = (
+                spoken_when(res.next_open.astimezone(self.tz), self.now)
+                if res.next_open
+                else t("next_opening_unknown", self.lang)
+            )
+            return self._say(
+                t("after_hours", self.lang, when=when) + " " + t("anything_else", self.lang),
+                expecting="anything_else",
+            )
         return self._say(
             t("transfer_failed", self.lang) + " " + t("anything_else", self.lang), expecting="anything_else"
         )

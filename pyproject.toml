@@ -56,3 +56,4 @@ exclude = ["script1.py", "migrations/", "dashboard/"]
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 addopts = "-q"
+markers = ["real_hours: use real opening hours for transfer decisions (no 'always open' stub)"]

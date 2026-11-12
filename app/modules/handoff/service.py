@@ -11,7 +11,7 @@ from sqlalchemy.orm import Session
 
 from app.models import Call, CallStatus, CallTranscript, FollowUpTask, TaskType
 from app.modules.audit.service import record_audit
-from app.modules.telephony.providers import get_telephony
+from app.modules.telephony.providers import TransferResult, get_telephony
 from app.modules.tenancy.service import BusinessConfig, get_location
 
 
@@ -20,6 +20,8 @@ class HandoffResult:
     transferred: bool
     task_id: str | None = None
     error: str | None = None
+    after_hours: bool = False
+    next_open: datetime | None = None
 
 
 def _transcript_excerpt(db: Session, call: Call, last_n: int = 12) -> list[dict[str, str]]:
@@ -69,14 +71,42 @@ def create_task(
     return task
 
 
-def transfer_to_human(db: Session, config: BusinessConfig, call: Call, reason: str) -> HandoffResult:
+def transfer_to_human(
+    db: Session, config: BusinessConfig, call: Call, reason: str, now: datetime | None = None
+) -> HandoffResult:
     loc = get_location(db, call.business_id, call.location_id)
+    # Outside opening hours nobody is there to answer: ringing an empty desk wastes the caller's time.
+    # Book a callback for when the business next opens instead.
+    from app.modules.reservations.engine import ReservationEngine
+
+    is_open, next_open = ReservationEngine(db, call.business_id, config=config).next_opening(
+        loc, now or datetime.now(UTC)
+    )
+    if not is_open:
+        task = create_task(
+            db,
+            call,
+            TaskType.CALLBACK,
+            "Call back caller (called while closed)",
+            f"Caller wanted a person outside opening hours. Reason: {reason}",
+            {"reason": reason, "after_hours": True},
+            priority=1,
+            due_minutes=max(
+                15, int(((next_open or datetime.now(UTC)) - datetime.now(UTC)).total_seconds() // 60) + 15
+            ),
+        )
+        return HandoffResult(transferred=False, task_id=str(task.id), after_hours=True, next_open=next_open)
     target = loc.escalation_phone or next(
         (c.get("phone") for c in config.escalation_contacts if c.get("phone")), None
     )
     error: str | None
     if target:
-        result = get_telephony(call.provider).transfer(call.provider_call_id, target)
+        provider = get_telephony(call.provider)
+        result = (
+            provider.transfer(call.provider_call_id, target)
+            if provider is not None
+            else TransferResult(ok=False, error=f"no telephony adapter for provider '{call.provider}'")
+        )
         if result.ok:
             call.status = CallStatus.TRANSFERRED
             record_audit(

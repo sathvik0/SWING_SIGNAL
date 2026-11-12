@@ -96,6 +96,9 @@ def sim_end(call_id: uuid.UUID, ctx: TenantContext = Depends(require(P.VOICE_SIM
 async def _verified_payload(request: Request, provider_name: str) -> dict[str, Any]:
     body = await request.body()
     provider = get_telephony(provider_name)
+    # Only the configured real-telephony provider accepts webhooks (never "simulator", never unknown names).
+    if provider is None or provider_name != get_settings().telephony_provider:
+        raise HTTPException(404, "Unknown provider")
     if not provider.verify_webhook({k.lower(): v for k, v in request.headers.items()}, body):
         raise HTTPException(401, "Invalid webhook signature")
     try:
@@ -109,10 +112,10 @@ async def _verified_payload(request: Request, provider_name: str) -> dict[str, A
 
 @router.post("/telephony/{provider_name}/inbound")
 async def telephony_inbound(provider_name: str, request: Request) -> dict[str, Any]:
-    if provider_name != get_settings().telephony_provider:
-        raise HTTPException(404, "Unknown provider")
     payload = await _verified_payload(request, provider_name)
-    inbound = get_telephony(provider_name).parse_inbound(payload)
+    provider = get_telephony(provider_name)
+    assert provider is not None  # checked in _verified_payload
+    inbound = provider.parse_inbound(payload)
     routed = orch.route_number(inbound.to_number)
     if routed is None:
         raise HTTPException(404, "Number not configured")

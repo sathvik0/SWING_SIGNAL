@@ -107,7 +107,7 @@ def test_full_booking_vertical_slice(tenant: Tenant):
         assert call.status.value == "completed" and call.outcome == "reservation_created"
         assert call.detected_intent == "book"
         summary = db.scalar(select(CallSummary).where(CallSummary.call_id == c.call_id))
-        assert "create reservation" in summary.summary
+        assert "Booked a reservation" in summary.summary
         assert db.scalar(select(func.count()).select_from(CallTranscript)) == 2 * 6 + 1
 
 

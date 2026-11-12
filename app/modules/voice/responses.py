@@ -16,6 +16,10 @@ CATALOG: dict[str, dict[str, str]] = {
         "ask_time_ampm": "Did you mean {hour} in the morning or {hour} in the evening?",
         "ask_party": "How many people will there be?",
         "hello": "Hello!",
+        "after_hours": "Our team isn't available right now. I've asked them to call you back when we "
+        "open, {when}.",
+        "next_opening_unknown": "as soon as possible",
+        "what_to_know": "Of course. What would you like to know?",
         "how_can_i_help": "How can I help you today?",
         "welcome": "You're welcome.",
         "no_code": "No problem. Without the confirmation code I can't look up the {noun} myself, but our "
@@ -79,7 +83,11 @@ CATALOG: dict[str, dict[str, str]] = {
 
 def t(key: str, lang: str = "en", **kw: object) -> str:
     template = CATALOG.get(lang, {}).get(key) or CATALOG["en"][key]
-    return template.format(**kw)
+    text = template.format(**kw)
+    if lang == "en":
+        # Templates say "on {when}"; relative days read "today"/"tomorrow", not "on tomorrow".
+        text = text.replace(" on today ", " today ").replace(" on tomorrow,", " tomorrow,")
+    return text
 
 
 def spoken_when(dt: datetime, today: datetime | None = None) -> str:

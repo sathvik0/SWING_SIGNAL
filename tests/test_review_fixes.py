@@ -374,3 +374,180 @@ def test_nlu_cases(utterance: str, expecting: str | None, field: str, value: obj
         utterance, NLUContext(today=date(2026, 11, 5), expecting=expecting, active_intent="book")
     )
     assert getattr(r, field) == value
+
+
+# ------------------------------------------------------------------ product review (2026-11-12)
+def test_simulator_caller_can_accept_the_offer_of_a_person(tenant: Tenant):
+    """Calls from the browser simulator use provider "simulator"; accepting a transfer crashed (500)."""
+    tok = login(tenant.owner_email)
+    h = hdr(tok, tenant)
+    cid = client.post(
+        "/api/v1/voice/simulator/calls",
+        headers=h,
+        json={"to_number": tenant.phone, "caller_number": "+919800000009"},
+    ).json()["call_id"]
+    r = client.post(
+        f"/api/v1/voice/simulator/calls/{cid}/turns", headers=h, json={"text": "can you bake a cake?"}
+    )
+    assert "connect you" in r.json()["text"]
+    r = client.post(f"/api/v1/voice/simulator/calls/{cid}/turns", headers=h, json={"text": "yes"})
+    assert r.status_code == 200, r.text
+    assert r.json()["transferred"] is True
+
+
+def test_unknown_provider_transfer_fails_safely_into_a_task(tenant: Tenant):
+    from app.models import FollowUpTask
+
+    c = Conversation(tenant)
+    with tenant_session(tenant.business_id) as db:
+        db.execute(text("UPDATE calls SET provider = 'retired-vendor' WHERE id = :i"), {"i": c.call_id})
+        db.commit()
+    reply = c.say("let me speak to the manager")
+    assert "call you back" in reply
+    with tenant_session(tenant.business_id) as db:
+        assert db.scalar(select(FollowUpTask).where(FollowUpTask.call_id == c.call_id)) is not None
+
+
+def test_webhooks_reject_unknown_and_simulator_providers(tenant: Tenant):
+    for name in ("simulator", "nope"):
+        assert client.post(f"/api/v1/telephony/{name}/speech", content=b"{}").status_code == 404
+
+
+def test_api_returns_reservation_times_in_the_location_timezone(tenant: Tenant):
+    """Staff saw a 7:30 PM booking as 14:00 (UTC), and saving the edit form unchanged moved it."""
+    from datetime import datetime
+
+    tok = login(tenant.owner_email)
+    h = hdr(tok, tenant)
+    rid = client.post(
+        "/api/v1/reservations",
+        headers=h,
+        json={
+            "location_id": str(tenant.location_id),
+            "starts_at": f"{future_day()}T19:30:00",
+            "party_size": 2,
+            "customer": {"full_name": "Kavya", "phone": "+919812300010"},
+        },
+    ).json()["reservation"]["id"]
+    listed = client.get("/api/v1/reservations", headers=h).json()[0]
+    assert listed["starts_at"].endswith("+05:30") and listed["starts_at"][11:16] == "19:30"
+    assert listed["timezone"] == "Asia/Kolkata"
+    # The dashboard edit form round-trips date + wall-clock time; it must not move the booking.
+    cur = datetime.fromisoformat(listed["starts_at"])
+    same = datetime.combine(cur.date(), cur.time().replace(tzinfo=None)).isoformat()
+    r = client.patch(f"/api/v1/reservations/{rid}", headers=h, json={"starts_at": same, "party_size": 3})
+    assert r.status_code == 200 and r.json()["reservation"]["starts_at"][11:16] == "19:30"
+    call = client.post(
+        "/api/v1/voice/simulator/calls",
+        headers=h,
+        json={"to_number": tenant.phone, "caller_number": "+919800000001"},
+    ).json()
+    assert client.get(f"/api/v1/calls/{call['call_id']}", headers=h).json()["started_at"].endswith("+05:30")
+
+
+def test_every_follow_up_call_creates_a_task_with_the_unanswered_question(tenant: Tenant):
+    from app.models import CallSummary, FollowUpTask
+
+    c = Conversation(tenant)
+    assert "connect you" in c.say("is there live music on weekends?")
+    c.say("no")  # declines a person, but the question is still unanswered
+    c.say("bye")
+    with tenant_session(tenant.business_id) as db:
+        summary = db.scalar(select(CallSummary).where(CallSummary.call_id == c.call_id))
+        task = db.scalar(select(FollowUpTask).where(FollowUpTask.call_id == c.call_id))
+        assert summary.follow_up_required and task is not None
+        assert "live music" in task.details and "live music" in summary.summary
+
+
+@pytest.mark.real_hours
+def test_transfer_after_hours_books_a_callback_instead_of_ringing(tenant: Tenant):
+    from datetime import datetime
+
+    from app.models import Call, FollowUpTask
+    from app.modules.handoff.service import transfer_to_human
+    from app.modules.tenancy.service import load_config
+    from tests.conftest import TZ, at
+
+    c = Conversation(tenant)
+    closed_time = at(future_day(), 16)  # between the lunch and dinner windows
+    with tenant_session(tenant.business_id) as db:
+        call = db.get(Call, c.call_id)
+        res = transfer_to_human(
+            db, load_config(db, tenant.business_id), call, "wants a person", now=closed_time
+        )
+        db.commit()
+        assert not res.transferred and res.after_hours
+        assert res.next_open.astimezone(TZ).hour == 18
+        task = db.scalar(select(FollowUpTask).where(FollowUpTask.call_id == c.call_id))
+        assert task.task_type.value == "callback" and task.priority == 1
+    assert isinstance(datetime.now(), datetime)
+
+
+def test_hesitant_openers_are_invited_not_escalated(tenant: Tenant):
+    c = Conversation(tenant)
+    assert c.say("um hello").startswith("Hello!")
+    assert "What would you like to know" in c.say("I wanted to ask about something")
+    assert "valet" not in c.say("hmm")  # no knowledge yet; must not crash or loop
+
+
+def test_knowledge_gaps_endpoint_lists_unanswered_questions(tenant: Tenant):
+    for _ in range(2):
+        c = Conversation(tenant)
+        c.say("do you have live music on weekends?")
+        c.say("no")
+        c.hangup()
+    tok = login(tenant.owner_email)
+    gaps = client.get("/api/v1/knowledge/gaps", headers=hdr(tok, tenant)).json()
+    assert gaps[0]["count"] == 2 and "live music" in gaps[0]["question"]
+
+
+@pytest.mark.parametrize(
+    "utterance,party",
+    [
+        ("I want to come for lunch friday at 1 pm, we are 3, my name is Meera Nair", 3),
+        ("we're 4 at 8 pm", 4),
+        ("there will be 6 tomorrow at 7 pm", 6),
+        ("it's 7 pm", None),  # a time, not a party size
+    ],
+)
+def test_party_size_in_natural_sentences(utterance: str, party: int | None):
+    from datetime import date
+
+    from app.modules.voice.nlu import NLUContext, RuleBasedNLU
+
+    assert RuleBasedNLU().parse(utterance, NLUContext(today=date(2026, 11, 12))).party_size == party
+
+
+def test_relative_days_read_naturally():
+    from datetime import datetime
+
+    from app.modules.voice.responses import spoken_party, spoken_when, t
+    from tests.conftest import TZ
+
+    now = datetime(2026, 11, 12, 10, tzinfo=TZ)
+    when = spoken_when(datetime(2026, 11, 13, 13, tzinfo=TZ), now)
+    text = t("confirm_create", party=spoken_party(3), when=when, name="Meera", noun="reservation")
+    assert "on tomorrow" not in text and "3 people tomorrow, Friday, at 1 PM" in text
+
+
+def test_callback_task_says_what_the_caller_asked_and_transfers_are_not_double_flagged(tenant: Tenant):
+    from app.models import Call, CallSummary, FollowUpTask
+    from app.modules.telephony.providers import MockTelephonyProvider, set_telephony
+
+    set_telephony("mock", MockTelephonyProvider(fail_transfers=True))
+    c = Conversation(tenant)
+    c.say("can you arrange a birthday cake?")
+    c.say("yes")
+    with tenant_session(tenant.business_id) as db:
+        task = db.scalar(select(FollowUpTask).where(FollowUpTask.call_id == c.call_id))
+        assert "birthday cake" in task.details
+    set_telephony("mock", MockTelephonyProvider())
+    c2 = Conversation(tenant)
+    c2.say("can you arrange a birthday cake?")
+    c2.say("yes")  # transferred to a person
+    with tenant_session(tenant.business_id) as db:
+        assert db.get(Call, c2.call_id).status.value == "transferred"
+        assert (
+            db.scalar(select(CallSummary).where(CallSummary.call_id == c2.call_id)).follow_up_required
+            is False
+        )

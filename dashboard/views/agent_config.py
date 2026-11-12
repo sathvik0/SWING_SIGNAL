@@ -11,9 +11,17 @@ with st.form("agent"):
     disclosure = st.text_input("AI disclosure (always spoken)", a["ai_disclosure"])
     record = st.checkbox("Record calls (a recording notice is spoken first)", a["record_calls"])
     notice = st.text_input("Recording notice", a["recording_notice"])
-    voice = st.text_input("Voice preference", a["voice"])
+    voice = st.text_input(
+        "Phone voice",
+        a["voice"],
+        help="Not active yet: takes effect when a phone provider and text-to-speech service are connected. "
+        "The browser simulator uses your browser's built-in voice.",
+    )
     lang = st.selectbox(
-        "Language", ["en"], help="Hindi and Telugu are planned; the policy is language-independent."
+        "Language",
+        ["en"],
+        format_func=lambda x: {"en": "English"}.get(x, x),
+        help="Hindi and Telugu are planned.",
     )
     channel = st.selectbox(
         "Confirmation channel",
@@ -21,7 +29,12 @@ with st.form("agent"):
         index=["whatsapp", "sms"].index(a["notification_channel"]),
         help="WhatsApp is used only for customers who opted in; otherwise SMS.",
     )
-    esc = st.slider("Offer a human after N misunderstandings", 1, 5, a["escalate_after_misunderstandings"])
+    esc = st.slider(
+        "Offer to connect a person after this many failed attempts to understand",
+        1,
+        5,
+        a["escalate_after_misunderstandings"],
+    )
     st.subheader("Booking policy")
     c1, c2, c3 = st.columns(3)
     mode = c1.selectbox(

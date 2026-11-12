@@ -249,6 +249,8 @@ class VoiceTools:
             bool(hits),
             "OK" if hits else "NO_ANSWER",
             knowledge_id=str(hits[0].id) if hits else None,
+            # Kept so owners can see which questions callers ask that the knowledge base can't answer.
+            question=None if hits else a.question[:200],
         )
         return hits[0].content if hits else None
 

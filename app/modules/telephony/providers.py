@@ -69,11 +69,16 @@ class MockTelephonyProvider(TelephonyProvider):
         self.hangups.append(provider_call_id)
 
 
-_providers: dict[str, TelephonyProvider] = {"mock": MockTelephonyProvider()}
+# "simulator" is the browser voice simulator: there is no phone line, so a transfer is simulated.
+_providers: dict[str, TelephonyProvider] = {
+    "mock": MockTelephonyProvider(),
+    "simulator": MockTelephonyProvider(name="simulator"),
+}
 
 
-def get_telephony(name: str = "mock") -> TelephonyProvider:
-    return _providers[name]
+def get_telephony(name: str = "mock") -> TelephonyProvider | None:
+    """None for an unknown provider; callers must treat that as a failed transfer, never crash a call."""
+    return _providers.get(name)
 
 
 def set_telephony(name: str, provider: TelephonyProvider) -> None:

@@ -1,4 +1,5 @@
 import api
+import fmt
 import pandas as pd
 import streamlit as st
 
@@ -17,7 +18,7 @@ st.dataframe(
                 "Reservations": r["total_reservations"],
                 "Cancellations": r["total_cancellations"],
                 "Calls": r["total_calls"],
-                "Last interaction": r["last_interaction_at"],
+                "Last contact": fmt.when(r["last_interaction_at"]),
             }
             for r in rows
         ]
@@ -37,7 +38,7 @@ c1.dataframe(
     pd.DataFrame(
         [
             {
-                "When": r["starts_at"][:16],
+                "When": fmt.when(r["starts_at"]),
                 "Party": r["party_size"],
                 "Status": r["status"],
                 "Code": r["confirmation_code"],
@@ -48,7 +49,20 @@ c1.dataframe(
     hide_index=True,
 )
 c2.subheader("Calls")
-c2.dataframe(pd.DataFrame(h["calls"]), hide_index=True)
+c2.dataframe(
+    pd.DataFrame(
+        [
+            {
+                "When": fmt.when(x["started_at"]),
+                "Wanted": fmt.label(x["intent"], fmt.INTENTS),
+                "Result": fmt.label(x["outcome"], fmt.OUTCOMES),
+                "Length": fmt.duration(x["duration_seconds"]),
+            }
+            for x in h["calls"]
+        ]
+    ),
+    hide_index=True,
+)
 if api.can("customers:erase") and not h["customer"]["erased"]:
     with st.expander("Erase customer data (irreversible)"):
         st.write("Removes contact details, recordings and transcript text for this customer.")

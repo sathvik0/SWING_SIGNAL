@@ -23,6 +23,7 @@ from app.models import (
     CallSummary,
     CallTranscript,
     Customer,
+    FollowUpTask,
     PhoneNumber,
     Speaker,
     TaskType,
@@ -205,10 +206,10 @@ def _outcome(state: DialogueState, transferred: bool) -> str:
     return "unresolved" if state.turns else "abandoned"
 
 
-def end_call(db: Session, call: Call, *, transferred: bool = False) -> None:
+def end_call(db: Session, call: Call, *, transferred: bool = False, ended_at: datetime | None = None) -> None:
     if call.ended_at is not None:
         return
-    now = datetime.now(UTC)
+    now = ended_at or datetime.now(UTC)
     state = DialogueState.from_dict(call.dialogue_state)
     call.ended_at = now
     call.status = (
@@ -224,15 +225,6 @@ def end_call(db: Session, call: Call, *, transferred: bool = False) -> None:
     call.detected_intent = primary
     call.outcome = _outcome(state, transferred)
     unresolved = call.outcome in ("unresolved",) and state.turns > 0
-    if unresolved:
-        create_task(
-            db,
-            call,
-            TaskType.REVIEW,
-            "Review unresolved AI call",
-            "The AI receptionist could not resolve this conversation.",
-            {"outcome": call.outcome},
-        )
     acts = call.actions or []
     done = [
         a
@@ -254,18 +246,54 @@ def end_call(db: Session, call: Call, *, transferred: bool = False) -> None:
         and a["tool"]
         in ("create_reservation", "modify_reservation", "cancel_reservation", "transfer_to_human")
     ]
-    lines = [
-        f"Caller {mask_phone(call.from_number) or 'unknown'}; intent: {primary or 'none'}; "
-        f"outcome: {call.outcome}."
-    ]
+    # Written for the staff member reading Call History, not for an engineer.
+    action_text = {
+        "create_reservation": "Booked a reservation",
+        "modify_reservation": "Changed a reservation",
+        "cancel_reservation": "Cancelled a reservation",
+        "transfer_to_human": "Passed the call to staff",
+        "request_callback": "Arranged a callback",
+    }
+    lines = [f"Caller {mask_phone(call.from_number) or 'with a withheld number'}."]
     for a in done:
         detail = f" (code {a['confirmation_code']})" if a.get("confirmation_code") else ""
-        lines.append(f"Performed {a['tool'].replace('_', ' ')}{detail}.")
+        lines.append(f"{action_text.get(a['tool'], a['tool'])}{detail}.")
     for a in failed:
-        lines.append(f"Attempted {a['tool'].replace('_', ' ')} but it failed ({a['code']}).")
-    follow_up = state.follow_up or unresolved
+        lines.append(f"Tried to {action_text.get(a['tool'], a['tool']).lower()} but could not ({a['code']}).")
+    if not done and not failed:
+        lines.append("No booking changes were made.")
+    # When a person took the call, the follow-up is theirs: don't also flag it for the queue.
+    follow_up = (state.follow_up or unresolved) and call.status != CallStatus.TRANSFERRED
     if follow_up:
         lines.append("Follow-up required.")
+    unanswered = [a["question"] for a in acts if a.get("tool") == "answer_question" and a.get("question")]
+    if unanswered:
+        lines.append("Could not answer: " + "; ".join(f'"{q}"' for q in unanswered[:3]) + ".")
+    # A call marked "follow-up required" must always land in the staff queue. Previously only
+    # unresolved calls created a task, so other flagged calls were shown as needing follow-up but
+    # nobody was ever asked to do it.
+    transferred_ok = call.status == CallStatus.TRANSFERRED
+    has_task = db.scalar(
+        select(func.count())
+        .select_from(FollowUpTask)
+        .where(FollowUpTask.business_id == call.business_id, FollowUpTask.call_id == call.id)
+    )
+    if follow_up and not transferred_ok and not has_task:
+        title = (
+            "Caller asked something the AI couldn't answer"
+            if unanswered
+            else "Review unresolved AI call"
+            if unresolved
+            else "Review AI call"
+        )
+        details = (
+            "Unanswered: " + "; ".join(unanswered[:5])
+            if unanswered
+            else "The AI receptionist flagged this call for a person to review."
+        )
+        create_task(
+            db, call, TaskType.REVIEW, title, details, {"outcome": call.outcome, "unanswered": unanswered}
+        )
     db.add(
         CallSummary(
             business_id=call.business_id,
@@ -318,8 +346,10 @@ def close_stale_calls(max_idle_minutes: int = 15, now: datetime | None = None) -
             call = get_call(db, business_id, call_id)
             if call is None or call.status != CallStatus.IN_PROGRESS:
                 continue
+            last_activity = call.updated_at
             _append(db, call, Speaker.SYSTEM, "Call closed automatically after inactivity.")
-            end_call(db, call)
+            # Duration = until the caller's last activity, not until the sweep ran (that skewed averages).
+            end_call(db, call, ended_at=last_activity)
             db.commit()
             closed += 1
     return closed

@@ -1,4 +1,5 @@
 import api
+import fmt
 import pandas as pd
 import streamlit as st
 
@@ -9,29 +10,41 @@ if not api.can("calls:read"):
 
 calls = api.get("/calls", params={"limit": 200})
 if not calls:
-    st.caption("No calls yet.")
+    st.caption("No calls yet. Place a test call from AI Agent Configuration or the voice simulator.")
     st.stop()
-df = pd.DataFrame(
-    [
-        {
-            "Caller": c.get("caller_name") or "—",
-            "Phone": c["from_masked"],
-            "Started (UTC)": c["started_at"][:19],
-            "Duration (s)": c["duration_seconds"],
-            "Intent": c["detected_intent"],
-            "Outcome": c["outcome"],
-            "Status": c["status"],
-            "Follow-up": "yes" if c.get("follow_up_required") else "",
-            "id": c["id"],
-        }
-        for c in calls
-    ]
+
+only_followups = st.toggle("Only calls that need follow-up", value=False)
+shown = [c for c in calls if c.get("follow_up_required")] if only_followups else calls
+
+
+def result(c: dict) -> str:
+    return fmt.label(c["outcome"], fmt.OUTCOMES, "In progress" if c["status"] == "in_progress" else "—")
+
+
+st.dataframe(
+    pd.DataFrame(
+        [
+            {
+                "When": fmt.when(c["started_at"]),
+                "Caller": c.get("caller_name") or "Unknown caller",
+                "Phone": c["from_masked"],
+                "Length": fmt.duration(c["duration_seconds"]),
+                "Wanted": fmt.label(c["detected_intent"], fmt.INTENTS),
+                "Result": result(c),
+                "Follow-up": "⚠️ Yes" if c.get("follow_up_required") else "",
+            }
+            for c in shown
+        ]
+    ),
+    hide_index=True,
+    use_container_width=True,
 )
-st.dataframe(df.drop(columns=["id"]), hide_index=True, use_container_width=True)
+if not shown:
+    st.stop()
 
 options = {
-    c["id"]: f"{c['started_at'][:16]} · {c.get('caller_name') or c['from_masked']} · {c['outcome']}"
-    for c in calls
+    c["id"]: f"{fmt.when(c['started_at'])} · {c.get('caller_name') or c['from_masked']} · {result(c)}"
+    for c in shown
 }
 sel = st.selectbox("Open call", list(options), format_func=lambda x: options[x])
 d = api.get(f"/calls/{sel}")
@@ -40,24 +53,37 @@ c1, c2 = st.columns([3, 2])
 with c1:
     st.subheader("Transcript")
     for t in d["transcript"]:
-        with st.chat_message("assistant" if t["speaker"] == "agent" else "user"):
-            st.write(t["text"] + (" _(interrupted)_" if t["interrupted"] else ""))
+        role = "assistant" if t["speaker"] in ("agent", "system") else "user"
+        with st.chat_message(role):
+            st.write(t["text"] + (" _(caller interrupted)_" if t["interrupted"] else ""))
 with c2:
     st.subheader("Summary")
     st.write(f"**Location:** {locs.get(d['location_id'], '—')}")
+    st.write(f"**When:** {fmt.when(d['started_at'])} · {fmt.duration(d['duration_seconds'])}")
     if d["summary"]:
-        st.write(d["summary"]["summary"])
-        st.write(f"**Intent:** {d['summary']['intent']} · **Outcome:** {d['summary']['outcome']}")
-        st.write(f"**Follow-up required:** {'Yes' if d['summary']['follow_up_required'] else 'No'}")
+        s = d["summary"]
+        st.write(
+            f"**Wanted:** {fmt.label(s['intent'], fmt.INTENTS)} · **Result:** {fmt.label(s['outcome'], fmt.OUTCOMES)}"
+        )
+        st.write(s["summary"])
+        if s["follow_up_required"]:
+            st.warning("Needs follow-up. It is in Follow-Up Tasks.")
     else:
-        st.caption("Summary is generated when the call ends.")
-    st.subheader("Actions performed")
-    for a in d["actions"]:
-        st.write(("✅ " if a["ok"] else "❌ ") + f"{a['tool']} — {a['code']}")
+        st.caption("The summary is written when the call ends.")
+    st.subheader("What the AI did")
+    shown_actions = [a for a in d["actions"] if a["tool"] != "check_availability"]
+    if not shown_actions:
+        st.caption("No actions.")
+    for a in shown_actions:
+        st.write(
+            ("✅ " if a["ok"] else "❌ ")
+            + a["tool"].replace("_", " ").capitalize()
+            + ("" if a["ok"] else f" ({a['code']})")
+        )
     st.subheader("Recording")
     if d["recordings"]:
         for r in d["recordings"]:
             st.audio(api.PUBLIC_API_URL + r["url"] if r["url"].startswith("/") else r["url"])
-            st.caption(f"Signed link valid for {r['expires_in']} s")
+            st.caption(f"Private link, valid for {r['expires_in'] // 60} minutes")
     else:
-        st.caption("No recording (recording disabled, no consent, or no permission).")
+        st.caption("No recording (recording is off, the caller didn't consent, or you lack permission).")

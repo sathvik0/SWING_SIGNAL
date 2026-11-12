@@ -1,11 +1,14 @@
 from __future__ import annotations
 
+import re
 import uuid
+from datetime import UTC, datetime, timedelta
 
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel
+from sqlalchemy import select
 
-from app.models import BusinessKnowledge
+from app.models import BusinessKnowledge, Call
 from app.modules.audit.service import record_audit
 from app.modules.auth.deps import TenantContext, require
 from app.modules.auth.permissions import P
@@ -103,3 +106,37 @@ class SearchHit(BaseModel):
 @router.get("/search", response_model=list[SearchHit])
 def search_knowledge(q: str, ctx: TenantContext = Depends(require(P.KNOWLEDGE_READ))) -> list[SearchHit]:
     return [SearchHit(**h.__dict__) for h in search(ctx.db, ctx.business_id, q, limit=5)]
+
+
+class KnowledgeGap(BaseModel):
+    question: str
+    count: int
+    last_asked: datetime
+    call_id: uuid.UUID
+
+
+@router.get("/gaps", response_model=list[KnowledgeGap])
+def knowledge_gaps(
+    days: int = 30, ctx: TenantContext = Depends(require(P.KNOWLEDGE_READ))
+) -> list[KnowledgeGap]:
+    """Questions callers asked that the knowledge base could not answer, most frequent first.
+    Each one is a lost answer today and an entry worth adding."""
+    since = datetime.now(UTC) - timedelta(days=min(max(days, 1), 365))
+    calls = ctx.db.execute(
+        select(Call.id, Call.started_at, Call.actions)
+        .where(Call.business_id == ctx.business_id, Call.started_at >= since)
+        .order_by(Call.started_at.desc())
+        .limit(2000)
+    ).all()
+    gaps: dict[str, KnowledgeGap] = {}
+    for call_id, started_at, actions in calls:
+        for a in actions or []:
+            q = a.get("question") if a.get("tool") == "answer_question" else None
+            if not q:
+                continue
+            key = " ".join(re.findall(r"[a-z0-9]+", q.lower()))
+            if key in gaps:
+                gaps[key].count += 1
+            else:
+                gaps[key] = KnowledgeGap(question=q, count=1, last_asked=started_at, call_id=call_id)
+    return sorted(gaps.values(), key=lambda g: (-g.count, -g.last_asked.timestamp()))[:100]

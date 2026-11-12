@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import uuid
 from datetime import UTC, datetime
+from zoneinfo import ZoneInfo
 
 from fastapi import APIRouter, Depends, HTTPException, Query
 from pydantic import BaseModel
@@ -9,6 +10,7 @@ from sqlalchemy import or_, select, update
 
 from app.core.phone import mask_phone
 from app.models import (
+    Business,
     BusinessCustomer,
     Call,
     CallRecording,
@@ -42,7 +44,12 @@ class CustomerOut(BaseModel):
     erased: bool
 
 
-def _out(c: Customer, rel: list[BusinessCustomer], reveal: bool) -> CustomerOut:
+def _business_tz(ctx: TenantContext) -> ZoneInfo:
+    b = ctx.db.get(Business, ctx.business_id)
+    return ZoneInfo(b.default_timezone if b else "UTC")
+
+
+def _out(c: Customer, rel: list[BusinessCustomer], reveal: bool, tz: ZoneInfo | None = None) -> CustomerOut:
     last = max((r.last_interaction_at for r in rel if r.last_interaction_at), default=None)
     return CustomerOut(
         id=c.id,
@@ -54,7 +61,7 @@ def _out(c: Customer, rel: list[BusinessCustomer], reveal: bool) -> CustomerOut:
         total_reservations=sum(r.total_reservations for r in rel),
         total_cancellations=sum(r.total_cancellations for r in rel),
         total_calls=sum(r.total_calls for r in rel),
-        last_interaction_at=last,
+        last_interaction_at=last.astimezone(tz) if (last and tz) else last,
         erased=c.erased_at is not None,
     )
 
@@ -80,7 +87,7 @@ def list_customers(
         ):
             rels.setdefault(r.customer_id, []).append(r)
     reveal = P.CUSTOMERS_WRITE in ctx.permissions
-    return [_out(c, rels.get(c.id, []), reveal) for c in customers]
+    return [_out(c, rels.get(c.id, []), reveal, _business_tz(ctx)) for c in customers]
 
 
 class InteractionOut(BaseModel):
@@ -118,12 +125,12 @@ def customer_history(
         .limit(100)
     )
     return InteractionOut(
-        customer=_out(c, rel, P.CUSTOMERS_WRITE in ctx.permissions),
+        customer=_out(c, rel, P.CUSTOMERS_WRITE in ctx.permissions, _business_tz(ctx)),
         reservations=[reservation_out(r) for r in res],
         calls=[
             {
                 "id": str(x.id),
-                "started_at": x.started_at.isoformat(),
+                "started_at": x.started_at.astimezone(_business_tz(ctx)).isoformat(),
                 "outcome": x.outcome,
                 "intent": x.detected_intent,
                 "duration_seconds": x.duration_seconds,

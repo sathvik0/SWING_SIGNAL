@@ -36,6 +36,7 @@ Intent = Literal[
     "ask_cancellation_policy",
     "greeting",
     "thanks",
+    "question_opener",
     "question",
     "speak_to_human",
     "callback",
@@ -171,6 +172,12 @@ _GOODBYE = re.compile(
     r"\b(bye|goodbye|that'?s all|that is all|nothing else|no thanks?|that'?s it|"
     r"have a (good|nice) day)\b"
 )
+_FILLER = re.compile(r"^(?:(?:um+|uh+|er+|erm|hmm+|ah+|so|well|okay so|ok so)[,.\s]+)+")
+_OPENER = re.compile(
+    r"^(?:hi|hello|hey)?[,\s]*(?:i|i'?d|i would|i wanted|i want|can i|could i|may i)?\s*"
+    r"(?:just\s+)?(?:have a (?:quick\s+)?question|(?:wanted|want|like|would like)? ?to (?:ask|know|enquire|inquire)"
+    r"(?: about)?(?: something| a few things)?|ask (?:you )?(?:a question|something))[.!?]*$"
+)
 _POLICY_WORDS = re.compile(r"\b(policy|policies|charge|charges|fee|fees|refund|penalty)\b")
 _MEAL = re.compile(r"\b(dinner|lunch|breakfast|brunch)\b")
 _THANKS = re.compile(r"^(?:ok(?:ay)?[,\s]+|great[,\s]+|perfect[,\s]+)?(?:thanks|thank you|thank u|thx)\b")
@@ -209,6 +216,11 @@ _PARTY = [
     re.compile(r"\b(?:table|reservation|booking|party|group)\s+(?:for|of)\s+(\d{1,3})\b" + _NOT_PARTY),
     re.compile(r"\b(\d{1,3})\s*(?:people|persons|person|guests|pax|adults|of us|members)\b"),
     re.compile(r"\bfor\s+(\d{1,3})\b" + _NOT_PARTY),
+    # "we are 3", "we're 4", "there will be 5 of us", "it's 2 of us", "just the 2 of us"
+    re.compile(
+        r"\b(?:we(?:'re| are| will be|'ll be)|there(?:'ll| will) be|it'?s|just|only)\s+(?:the\s+)?(\d{1,3})\b"
+        + _NOT_PARTY
+    ),
 ]
 _NAME = re.compile(
     r"\b(?:my name is|name is|name's|this is|under the name(?: of)?|under|it'?s for|book it for|"
@@ -376,13 +388,16 @@ class RuleBasedNLU:
         raw = text.strip()
         t = _words_to_digits(raw.lower())
         t = re.sub(r"\s+", " ", t)
+        t = _FILLER.sub("", t).strip() or t  # "um hello" -> "hello"; never empty the utterance
         r = NLUResult()
         r.affirm = bool(_AFFIRM.search(t))
         r.deny = bool(_DENY.search(t)) and not r.affirm
         r.is_question = raw.endswith("?") or bool(_QUESTION_START.search(t))
 
         # ---------------- intent
-        if _CALLBACK.search(t):
+        if _OPENER.match(t):
+            r.intent = "question_opener"  # "I wanted to ask something": invite the question
+        elif _CALLBACK.search(t):
             r.intent = "callback"
         elif _HUMAN.search(t) and (_HUMAN_VERB.search(t) or len(t.split()) <= 4):
             r.intent = "speak_to_human"
@@ -540,7 +555,7 @@ you cannot take actions; you only fill the JSON schema.
 
 Rules:
 - intent is one of: book, modify, cancel, ask_hours, ask_location, ask_cancellation_policy, greeting,
-  thanks, question, speak_to_human, callback, goodbye, provide_info, unknown.
+  thanks, question_opener, question, speak_to_human, callback, goodbye, provide_info, unknown.
 - A question ABOUT the cancellation policy, fees or refunds is ask_cancellation_policy, never cancel.
 - Resolve relative dates against today's date given below. Dates are ISO YYYY-MM-DD.
 - Times are 24h hour/minute. If the caller gave no am/pm and context does not make it clear,

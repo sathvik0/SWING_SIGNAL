@@ -109,6 +109,7 @@ class ReservationOut(BaseModel):
     customer_id: uuid.UUID
     customer_name: str | None = None
     customer_phone_masked: str | None = None
+    timezone: str | None = None  # IANA zone of the location; all datetimes are in this zone
     resource_id: uuid.UUID | None
     resource_name: str | None = None
     confirmation_code: str

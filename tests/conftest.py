@@ -80,6 +80,17 @@ def _clean() -> Iterator[None]:
     yield
 
 
+@pytest.fixture(autouse=True)
+def _staff_available(request: pytest.FixtureRequest, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Transfers depend on whether the business is open *now*. Pin tests to "open" so they don't
+    depend on the wall clock; tests marked `real_hours` exercise the real opening-hours logic."""
+    if request.node.get_closest_marker("real_hours"):
+        return
+    from app.modules.reservations.engine import ReservationEngine
+
+    monkeypatch.setattr(ReservationEngine, "next_opening", lambda self, loc, now: (True, None))
+
+
 @dataclass
 class Tenant:
     business_id: uuid.UUID
