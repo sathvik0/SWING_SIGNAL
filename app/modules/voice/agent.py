@@ -17,6 +17,7 @@ from typing import Any
 from zoneinfo import ZoneInfo
 
 from app.models import BusinessLocation
+from app.modules.reservations.engine import reservation_out
 from app.modules.reservations.schemas import ErrorCode, OperationResult, SlotOut
 from app.modules.tenancy.schemas import WEEKDAYS
 from app.modules.tenancy.service import BusinessConfig
@@ -59,6 +60,10 @@ class DialogueState:
     verified_ids: list[str] = field(default_factory=list)
     last_prompt: str | None = None
     last_unanswered: str | None = None  # the caller's last question we could not answer
+    otp_pending: bool = False  # verifying by SMS code instead of the confirmation code
+    otp_sent: bool = False
+    otp_attempts: int = 0
+    candidates: list[str] = field(default_factory=list)  # verified reservation ids to choose from
     turns: int = 0
     ended: bool = False
     transferred: bool = False
@@ -86,6 +91,7 @@ class DialogueState:
         ):
             setattr(self, f, None)
         self.verify_attempts, self.offered = 0, []
+        self.otp_pending, self.otp_sent, self.otp_attempts, self.candidates = False, False, 0, []
         self.name, self.verified_ids, self.phone = keep_name, keep_verified, keep_phone
 
 
@@ -114,6 +120,8 @@ class ReceptionistAgent:
         self.lang = config.agent.language
         self.noun = config.booking.booking_noun
         self._answered = False  # set when this turn answered an information question
+        self.last_nlu: NLUResult | None = None
+        self.last_context: NLUContext | None = None
 
     # ------------------------------------------------------------------ public
     def greeting(self) -> str:
@@ -136,7 +144,7 @@ class ReceptionistAgent:
         return (
             s.intent, s.date, str(s.time), s.party_size, s.name, s.phone, s.code, s.new_date, str(s.new_time),
             s.new_party_size, s.reservation_id, s.pending is None, len(s.completed), s.verify_attempts,
-            s.expecting, s.follow_up,
+            s.expecting, s.follow_up, s.otp_pending, s.otp_sent, s.otp_attempts, tuple(s.candidates),
         )  # fmt: skip
 
     def handle(self, text: str) -> TurnResult:
@@ -160,15 +168,11 @@ class ReceptionistAgent:
         s = self.s
         s.turns += 1
         text = (text or "").strip()[:1000]
-        nlu = self.nlu.parse(
-            text,
-            NLUContext(
-                today=self.now.date(),
-                expecting=s.expecting,
-                active_intent=s.intent,
-                language=self.lang,
-            ),
+        self.last_context = NLUContext(
+            today=self.now.date(), expecting=s.expecting, active_intent=s.intent, language=self.lang
         )
+        nlu = self.nlu.parse(text, self.last_context)
+        self.last_nlu = nlu
         if nlu.intent not in ("unknown", "provide_info", "goodbye") and nlu.intent not in s.intents_seen:
             s.intents_seen.append(nlu.intent)
         has_info = any(
@@ -252,9 +256,24 @@ class ReceptionistAgent:
                 r"\b(don'?t|do not|no|forgot|forgotten|lost|can'?t|cannot|not sure)\b", text.lower()
             )
         ):
+            if self.config.agent.sms_verification_enabled:
+                s.otp_pending, s.code = True, None
+                return self._verify_then("")
             # Without the code we cannot verify the caller: hand over rather than keep asking.
             s.follow_up = True
             return self._say(t("no_code", self.lang, noun=self.noun), expecting="offer_human")
+        if (
+            s.expecting == "otp"
+            and nlu.confirmation_code is None
+            and re.search(
+                r"\b(didn'?t|did not|haven'?t|not|no)\b.*\b(get|got|receive|received|come|arrive)|\bresend|send (it )?again",
+                text.lower(),
+            )
+        ):
+            s.otp_sent = False  # resend (send_code enforces the hourly limit)
+            return self._verify_then("")
+        if s.expecting == "pick" and s.candidates:
+            return self._pick_candidate(nlu, text)
 
         prefix = ""
         if nlu.intent == "ask_hours":
@@ -490,6 +509,8 @@ class ReceptionistAgent:
     def _verify_then(self, prefix: str) -> TurnResult:
         s = self.s
         intro = ""
+        if not s.reservation_id and s.otp_pending:
+            return self._verify_by_sms(prefix)
         if not s.reservation_id:
             if not s.code:
                 return self._say(self._p(prefix, t("ask_code", self.lang, noun=self.noun)), expecting="code")
@@ -537,6 +558,82 @@ class ReceptionistAgent:
         if s.intent == "cancel":
             return self._propose_cancel(prefix, r)
         return self._propose_modify(prefix, r)
+
+    # ------------------------------------------------------------------ SMS verification
+    def _verify_by_sms(self, prefix: str) -> TurnResult:
+        s = self.s
+        if not s.otp_sent:
+            if not self.tools.ctx.caller_phone and not s.phone:
+                return self._say(self._p(prefix, t("ask_booking_phone", self.lang, noun=self.noun)), "phone")
+            res = self.tools.execute("send_verification_code", {"phone": s.phone})
+            if res.reason == "throttled":
+                s.otp_pending, s.follow_up = False, True
+                return self._say(self._p(prefix, t("otp_throttled", self.lang)), expecting="offer_human")
+            s.otp_sent = True
+            # Same words whether or not a code went out, so callers can't probe who has a booking.
+            key = "otp_sent_caller_id" if self.tools.ctx.caller_phone else "otp_sent_number"
+            return self._say(self._p(prefix, t(key, self.lang, noun=self.noun)), expecting="otp")
+        if not s.code:
+            return self._say(self._p(prefix, t("otp_ask", self.lang)), expecting="otp")
+        found = self.tools.execute("check_verification_code", {"code": s.code})
+        s.code = None
+        if found is None:
+            s.otp_attempts += 1
+            if s.otp_attempts >= 3:
+                s.otp_pending, s.follow_up = False, True
+                return self._say(self._p(prefix, t("otp_failed_final", self.lang)), expecting="offer_human")
+            return self._say(self._p(prefix, t("otp_wrong", self.lang)), expecting="otp")
+        s.otp_pending = False
+        if not found:
+            s.reset_task()
+            return self._say(t("otp_no_booking", self.lang, noun=self.noun), expecting="anything_else")
+        if len(found) == 1:
+            return self._use_reservation(prefix, found[0])
+        s.candidates = [str(r.id) for r in found[:4]]
+        options = join_or(
+            [spoken_when(r.starts_at.astimezone(self.tz), self.now) for r in found[:4]], self.lang
+        )
+        return self._say(
+            self._p(prefix, t("otp_pick", self.lang, n=len(found[:4]), noun=self.noun, options=options)),
+            expecting="pick",
+        )
+
+    def _pick_candidate(self, nlu: NLUResult, text: str) -> TurnResult:
+        s = self.s
+        rows = [
+            r
+            for r in (self.tools.engine.get_reservation(uuid.UUID(i)) for i in s.candidates)
+            if r is not None
+        ]
+        low = text.lower()
+        chosen = None
+        for word, idx in _ORDINALS.items():
+            if re.search(rf"\b{word}\b", low) and -len(rows) <= idx < len(rows):
+                chosen = rows[idx]
+        if chosen is None and (nlu.date or nlu.time):
+            for r in rows:
+                local = r.starts_at.astimezone(self.tz)
+                if (nlu.date is None or nlu.date == local.date()) and (
+                    nlu.time is None or nlu.time.hour % 12 == local.hour % 12
+                ):
+                    chosen = r
+                    break
+        if chosen is None:
+            return self._say(s.last_prompt or t("how_can_i_help", self.lang), expecting="pick")
+        s.candidates = []
+        return self._use_reservation("", reservation_out(chosen))
+
+    def _use_reservation(self, prefix: str, r: Any) -> TurnResult:
+        s = self.s
+        s.reservation_id = str(r.id)
+        intro = t(
+            "found_reservation",
+            self.lang,
+            noun=self.noun,
+            party=spoken_party(r.party_size),
+            when=spoken_when(r.starts_at.astimezone(self.tz), self.now),
+        )
+        return self._verify_then(self._p(prefix, intro))
 
     def _propose_modify(self, prefix: str, r: Any) -> TurnResult:
         s = self.s

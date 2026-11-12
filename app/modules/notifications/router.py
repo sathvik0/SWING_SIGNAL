@@ -10,6 +10,7 @@ from app.core.security import verify_hmac_signature
 from app.modules.auth.deps import TenantContext, require
 from app.modules.auth.permissions import P
 from app.modules.notifications.worker import process_outbox, record_delivery_status
+from app.modules.reminders.service import handle_inbound_sms
 
 router = APIRouter(tags=["notifications"])
 
@@ -35,3 +36,16 @@ async def delivery_status(provider: str, request: Request) -> dict[str, Any]:
     if not ok:
         raise HTTPException(404, "Unknown message")
     return {"ok": True}
+
+
+@router.post("/messaging/{provider}/inbound")
+async def inbound_message(provider: str, request: Request) -> dict[str, Any]:
+    """Guest SMS replies (mock provider; Twilio replies arrive at /messaging/twilio/inbound)."""
+    body = await request.body()
+    secret = get_settings().telephony_webhook_secret.get_secret_value()
+    if provider != "mock" or not verify_hmac_signature(
+        secret, body, request.headers.get("x-mock-signature", "")
+    ):
+        raise HTTPException(401, "Invalid signature")
+    payload = json.loads(body or b"{}")
+    return {"result": handle_inbound_sms(str(payload.get("from", "")), str(payload.get("body", "")))}

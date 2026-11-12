@@ -18,7 +18,7 @@ import logging
 import re
 from datetime import date, timedelta
 from datetime import date as Date
-from typing import Literal, Protocol
+from typing import Any, Literal, Protocol
 
 from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_validator
 
@@ -56,6 +56,8 @@ Expecting = (
         "anything_else",
         "offer_human",
         "phone",
+        "otp",
+        "pick",
     ]
     | None
 )
@@ -154,7 +156,8 @@ _MONTHS["sept"] = 9
 
 _AFFIRM = re.compile(
     r"^(yes|yeah|yep|yup|sure|ok|okay|correct|right|confirm|please do|go ahead|absolutely|"
-    r"that'?s (right|correct|fine|perfect|great)|sounds good|perfect|great|definitely|of course)\b"
+    r"that'?s (right|correct|fine|perfect|great)|sounds good|perfect|great|definitely|of course|"
+    r"haan|haa|ha ji|haan ji|ji haan|theek hai|thik hai|done|confirm it|book it)\b"
 )
 _DENY = re.compile(r"^(no|nope|nah|not really|don'?t|do not|wrong|that'?s wrong|incorrect|never mind)\b")
 _HUMAN = re.compile(
@@ -178,7 +181,7 @@ _OPENER = re.compile(
     r"(?:just\s+)?(?:have a (?:quick\s+)?question|(?:wanted|want|like|would like)? ?to (?:ask|know|enquire|inquire)"
     r"(?: about)?(?: something| a few things)?|ask (?:you )?(?:a question|something))[.!?]*$"
 )
-_POLICY_WORDS = re.compile(r"\b(policy|policies|charge|charges|fee|fees|refund|penalty)\b")
+_POLICY_WORDS = re.compile(r"\b(policy|policies|charge|charges|charged|fee|fees|refund|penalty|pay)\b")
 _MEAL = re.compile(r"\b(dinner|lunch|breakfast|brunch)\b")
 _THANKS = re.compile(r"^(?:ok(?:ay)?[,\s]+|great[,\s]+|perfect[,\s]+)?(?:thanks|thank you|thank u|thx)\b")
 _GREETING = re.compile(r"^(?:hi|hello|hey|namaste|good (?:morning|afternoon|evening))\b")
@@ -226,6 +229,7 @@ _NAME = re.compile(
     r"\b(?:my name is|name is|name's|this is|under the name(?: of)?|under|it'?s for|book it for|"
     r"the name on (?:it|the booking) is)\s+([a-z][a-z'\-]+(?:\s+[a-z][a-z'\-]+){0,2})"
 )
+_TITLES = {"dr", "mr", "mrs", "ms", "miss", "shri", "smt", "prof"}
 _NAME_STOP = {
     "and",
     "for",
@@ -295,6 +299,13 @@ def _parse_date(text: str, today: date) -> list[tuple[int, date]]:
         found.append((m.start(), _mkdate(today, int(m.group(1)), _MONTHS[m.group(2)])))
     for m in re.finditer(rf"\b({month_names})\s+(\d{{1,2}})(?:st|nd|rd|th)?\b", text):
         found.append((m.start(), _mkdate(today, int(m.group(2)), _MONTHS[m.group(1)])))
+    for m in re.finditer(r"\b(?:on )?the (\d{1,2})(?:st|nd|rd|th)\b(?!\s+(?:of\s+)?[a-z]{3})", text):
+        day = int(m.group(1))
+        d = _safe(today.year, today.month, day)
+        if d is None or d < today:
+            nm = today.month % 12 + 1
+            d = _safe(today.year + (today.month == 12), nm, day)
+        found.append((m.start(), d))
     for m in re.finditer(r"\b(\d{1,2})/(\d{1,2})(?:/(\d{2,4}))?\b", text):  # Indian D/M[/Y]
         found.append((m.start(), _mkdate(today, int(m.group(1)), int(m.group(2)))))
     return sorted([(p, d) for p, d in found if d is not None], key=lambda x: x[0])
@@ -332,6 +343,11 @@ def _parse_times(text: str) -> list[tuple[int, TimeEntity]]:
         if 1 <= h <= 12:
             pm = m.group(3).startswith("p")
             add(m.start(), m.end(), TimeEntity(hour=(h % 12) + (12 if pm else 0), minute=mi))
+    for m in re.finditer(r"\bquarter (past|to) (\d{1,2})\b", text):
+        h = int(m.group(2))
+        if 1 <= h <= 12:
+            hour, minute = (h, 15) if m.group(1) == "past" else ((h - 1) or 12, 45)
+            add(m.start(), m.end(), TimeEntity(hour=hour, minute=minute, ambiguous=True))
     for m in _HALF_PAST.finditer(text):
         h = int(m.group(1))
         if 1 <= h <= 12:
@@ -409,7 +425,12 @@ class RuleBasedNLU:
             r.intent = "modify"
         elif (
             (_BOOK.search(t) and not r.is_question)
-            or (_BOOK.search(t) and re.search(r"\b(can i|could i|i'?d like|i want|i would like|any)\b", t))
+            or (
+                _BOOK.search(t)
+                and re.search(
+                    r"\b(can i|could i|can we|could we|i'?d like|i want|i would like|any|do you have)\b", t
+                )
+            )
             or (_MEAL.search(t) and not r.is_question)
         ):
             r.intent = "book"
@@ -419,6 +440,8 @@ class RuleBasedNLU:
             r.intent = "ask_location"
         elif _GOODBYE.search(t) and not r.affirm:
             r.intent = "goodbye"
+        elif _GREETING.search(t) and len(t.split()) <= 3:
+            r.intent = "greeting"
         elif r.is_question:
             r.intent = "question"
         elif _THANKS.search(t):
@@ -464,7 +487,17 @@ class RuleBasedNLU:
                     return r  # the digits are a phone number, not a time, party size or code
 
         time_spans = {p for p, _ in times}
-        for rx in _PARTY:
+        mixed = re.search(
+            r"\b(\d{1,2}) (?:adults?|grown ?ups?)(?: and|,| \+) (\d{1,2}) (?:kids?|children|child)\b", t
+        )
+        family = re.search(r"\b(?:family|group|party) of (\d{1,3})\b" + _NOT_PARTY, t)
+        if mixed or family:
+            n = int(mixed.group(1)) + int(mixed.group(2)) if mixed else int(family.group(1))  # type: ignore[union-attr]
+            if modifying and ctx.expecting == "change":
+                r.new_party_size = n
+            else:
+                r.party_size = n
+        for rx in [] if (mixed or family) else _PARTY:
             m = rx.search(t)
             if m and m.start(1) not in time_spans:
                 n = int(m.group(1))
@@ -497,10 +530,12 @@ class RuleBasedNLU:
 
         m = _NAME.search(t)
         if m:
-            words = []
+            words: list[str] = []
             for w in m.group(1).split():
                 if w in _NAME_STOP:
                     break
+                if w.rstrip(".") in _TITLES and not words:
+                    continue  # "Dr. Rao" -> "Rao"
                 words.append(w)
             if words:
                 r.name = " ".join(w.capitalize() for w in words)
@@ -523,11 +558,11 @@ class RuleBasedNLU:
             ):
                 r.name = " ".join(p.capitalize() for p in parts)
 
-        if ctx.expecting == "code" or "code" in t or "confirmation" in t:
+        if ctx.expecting in ("code", "otp") or "code" in t or "confirmation" in t:
             m = _CODE.search(t)
             if m:
                 r.confirmation_code = re.sub(r"\D", "", m.group(1))
-                if ctx.expecting == "code":
+                if ctx.expecting in ("code", "otp"):
                     r.party_size = (
                         r.party_size if r.party_size and str(r.party_size) not in m.group(1) else None
                     )
@@ -609,29 +644,36 @@ def _schema() -> dict:
 class AnthropicNLU:
     """Claude-backed NLU using structured outputs. Requires `pip install anthropic` and an API key.
     Any failure (network, refusal, schema mismatch) falls back to the rule-based parser so a call is
-    never dropped because of the LLM."""
+    never dropped because of the LLM. `last_source` records which parser produced the last result."""
 
-    def __init__(self) -> None:
-        import anthropic
-
+    def __init__(self, client: Any | None = None) -> None:
         s = get_settings()
-        key = s.anthropic_api_key.get_secret_value() if s.anthropic_api_key else None
-        self.client = (
-            anthropic.Anthropic(api_key=key, timeout=8.0, max_retries=1)
-            if key
-            else anthropic.Anthropic(timeout=8.0, max_retries=1)
-        )
+        if client is None:
+            import anthropic
+
+            key = s.anthropic_api_key.get_secret_value() if s.anthropic_api_key else None
+            client = anthropic.Anthropic(api_key=key, timeout=8.0, max_retries=1)
+        self.client = client
         self.model = s.anthropic_model
         self.effort = s.anthropic_effort
         self.fallback = RuleBasedNLU()
+        self.last_source = "anthropic"
 
     def parse(self, text: str, ctx: NLUContext) -> NLUResult:
+        self.last_source = "anthropic"
         try:
-            response = self.client.messages.create(
+            output_config: Any = {
+                "effort": self.effort,
+                "format": {"type": "json_schema", "schema": _schema()},
+            }
+            response = self.client.beta.messages.create(
                 model=self.model,
-                max_tokens=1024,
+                max_tokens=2048,
                 system=_SYSTEM_PROMPT,
-                output_config={"effort": self.effort, "format": {"type": "json_schema", "schema": _schema()}},
+                output_config=output_config,
+                # If a safety classifier declines, the API retries on a fallback model in the same call.
+                betas=["server-side-fallback-2026-07-01"],
+                fallbacks="default",
                 messages=[
                     {
                         "role": "user",
@@ -648,18 +690,88 @@ class AnthropicNLU:
                 ],
             )
             if response.stop_reason == "refusal":
-                return self.fallback.parse(text, ctx)
-            body = next(b.text for b in response.content if b.type == "text")
+                return self._fallback(text, ctx, "refusal")
+            # Thinking blocks come first on this model; the structured JSON is the text block.
+            body = next(b.text for b in response.content if b.type == "text")  # type: ignore[union-attr]
             return NLUResult.model_validate_json(body)
         except (ValidationError, StopIteration, ValueError) as exc:
             log.warning("nlu.anthropic_invalid_output", extra={"extra_fields": {"error": str(exc)[:200]}})
-            return self.fallback.parse(text, ctx)
+            return self._fallback(text, ctx, "invalid_output")
         except Exception as exc:  # network / API errors: degrade, never crash the call
             log.warning("nlu.anthropic_error", extra={"extra_fields": {"error": type(exc).__name__}})
-            return self.fallback.parse(text, ctx)
+            return self._fallback(text, ctx, "error")
+
+    def _fallback(self, text: str, ctx: NLUContext, why: str) -> NLUResult:
+        self.last_source = f"rule_based ({why})"
+        return self.fallback.parse(text, ctx)
 
 
-def get_nlu() -> NLU:
-    if get_settings().nlu_provider == "anthropic":
+# The slot each "waiting for" state needs, used by hybrid mode to decide whether rules were enough.
+_EXPECTED_SLOT = {
+    "date": "date", "time": "time", "party_size": "party_size", "name": "name", "code": "confirmation_code",
+    "otp": "confirmation_code", "phone": "phone",
+}  # fmt: skip
+
+
+class HybridNLU:
+    """Rules first (instant, free); Claude only when the rules can't tell what the caller wants or
+    missed the detail the agent just asked for. Keeps latency and cost low on the easy majority."""
+
+    def __init__(self, llm: NLU | None = None) -> None:
+        self.rules = RuleBasedNLU()
+        self._llm = llm
+        self.last_source = "rule_based"
+
+    @property
+    def llm(self) -> NLU:
+        if self._llm is None:
+            self._llm = AnthropicNLU()
+        return self._llm
+
+    def needs_llm(self, r: NLUResult, ctx: NLUContext, text: str = "") -> bool:
+        if r.intent == "unknown" and not (r.affirm or r.deny):
+            return True
+        # The caller said numbers but the rules placed none of them (e.g. "kal raat 8 baje 4 logon ke
+        # liye"): the rules recognised a keyword but not the sentence.
+        slots = (
+            r.date,
+            r.time,
+            r.party_size,
+            r.confirmation_code,
+            r.phone,
+            r.new_date,
+            r.new_time,
+            r.new_party_size,
+        )
+        if re.search(r"\d", _words_to_digits(text.lower())) and not any(v is not None for v in slots):
+            return True
+        slot = _EXPECTED_SLOT.get(ctx.expecting or "")
+        if (
+            slot
+            and getattr(r, slot) is None
+            and not (r.affirm or r.deny)
+            and r.intent in ("unknown", "provide_info")
+        ):
+            return True
+        return ctx.expecting == "change" and not any(
+            [r.new_date, r.new_time, r.new_party_size, r.affirm, r.deny]
+        )
+
+    def parse(self, text: str, ctx: NLUContext) -> NLUResult:
+        r = self.rules.parse(text, ctx)
+        if not self.needs_llm(r, ctx, text):
+            self.last_source = "rule_based"
+            return r
+        out = self.llm.parse(text, ctx)
+        self.last_source = getattr(self.llm, "last_source", "anthropic")
+        return out
+
+
+def get_nlu(mode: str | None = None) -> NLU:
+    """`mode` is the business's choice; None uses the platform default (RCP_NLU_PROVIDER)."""
+    mode = mode or get_settings().nlu_provider
+    if mode == "anthropic":
         return AnthropicNLU()
+    if mode == "hybrid":
+        return HybridNLU()
     return RuleBasedNLU()

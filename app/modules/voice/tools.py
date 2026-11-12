@@ -36,8 +36,10 @@ from app.modules.reservations.schemas import (
     CustomerIn,
     ModifyReservationIn,
     OperationResult,
+    ReservationOut,
 )
 from app.modules.tenancy.service import BusinessConfig
+from app.modules.verification.service import SendResult, check_code, send_code
 
 
 @dataclass(frozen=True)
@@ -90,6 +92,16 @@ class CancelReservationArgs(_ConfirmedArgs):
     reason: str | None = Field(default=None, max_length=255)
 
 
+class SendVerificationArgs(_Args):
+    # Only used when the call has no caller ID. The code still goes to this number only if a
+    # customer with a live booking already has it on file.
+    phone: str | None = Field(default=None, max_length=24)
+
+
+class CheckVerificationArgs(_Args):
+    code: str = Field(pattern=r"^\d{6}$")
+
+
 class AnswerQuestionArgs(_Args):
     question: str = Field(min_length=1, max_length=500)
 
@@ -122,6 +134,8 @@ class VoiceTools:
             "modify_reservation": (ModifyReservationArgs, self.modify_reservation),
             "cancel_reservation": (CancelReservationArgs, self.cancel_reservation),
             "answer_question": (AnswerQuestionArgs, self.answer_question),
+            "send_verification_code": (SendVerificationArgs, self.send_verification_code),
+            "check_verification_code": (CheckVerificationArgs, self.check_verification_code),
             "transfer_to_human": (HandoffArgs, self.transfer_to_human),
             "request_callback": (HandoffArgs, self.request_callback),
         }
@@ -241,6 +255,33 @@ class VoiceTools:
         )
         self._log("cancel_reservation", res.ok, res.code, reservation_id=str(a.reservation_id))
         return res
+
+    def send_verification_code(self, a: SendVerificationArgs) -> SendResult:
+        if not self.config.agent.sms_verification_enabled:
+            self._log("send_verification_code", False, "DISABLED")
+            return SendResult(False, "disabled")
+        res = send_code(
+            self.db,
+            self.config,
+            business_id=self.ctx.business_id,
+            phone=self.ctx.caller_phone or a.phone,
+            call_id=self.ctx.call_id,
+        )
+        self._log("send_verification_code", res.sent, res.reason.upper())
+        return res
+
+    def check_verification_code(self, a: CheckVerificationArgs) -> list[ReservationOut] | None:
+        customer_id, reservations = check_code(
+            self.db, business_id=self.ctx.business_id, call_id=self.ctx.call_id, code=a.code
+        )
+        if customer_id is None:
+            self._log("check_verification_code", False, "VERIFICATION_FAILED")
+            return None
+        self.call.customer_id = customer_id
+        for r in reservations:
+            self.verified.add(r.id)  # the caller proved they hold the phone on these bookings
+        self._log("check_verification_code", True, "OK", reservations=len(reservations))
+        return [reservation_out(r) for r in reservations]
 
     def answer_question(self, a: AnswerQuestionArgs) -> str | None:
         hits = kb_search(self.db, self.ctx.business_id, a.question, limit=1, location_id=self.ctx.location_id)

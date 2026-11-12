@@ -16,6 +16,20 @@ CATALOG: dict[str, dict[str, str]] = {
         "ask_time_ampm": "Did you mean {hour} in the morning or {hour} in the evening?",
         "ask_party": "How many people will there be?",
         "hello": "Hello!",
+        "ask_booking_phone": "No problem. What's the mobile number on your {noun}? I'll text it a one-time code.",
+        "otp_sent_caller_id": "No problem. If the number you're calling from is the one on your {noun}, I've "
+        "just texted it a 6-digit code. Please read it out when it arrives.",
+        "otp_sent_number": "Thanks. If that number is on a {noun} with us, I've just texted it a 6-digit code. "
+        "Please read it out when it arrives.",
+        "otp_ask": "Please read out the 6-digit code from the text message.",
+        "otp_wrong": "That code doesn't match. Could you read it again?",
+        "otp_failed_final": "I'm sorry, I couldn't verify that code. Would you like me to connect you to a "
+        "member of our team?",
+        "otp_throttled": "I can't send another code right now. Would you like me to connect you to a member of "
+        "our team?",
+        "otp_no_booking": "Thanks, you're verified, but I can't see an upcoming {noun} on that number. Is there "
+        "anything else I can help with?",
+        "otp_pick": "Thanks, you're verified. I can see {n} {noun}s: {options}. Which one is it?",
         "after_hours": "Our team isn't available right now. I've asked them to call you back when we "
         "open, {when}.",
         "next_opening_unknown": "as soon as possible",

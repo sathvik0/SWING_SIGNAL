@@ -43,13 +43,23 @@ class Settings(BaseSettings):
     s3_kms_key_id: str | None = None
 
     # Providers. Only "mock" is implemented in milestone 1.
-    telephony_provider: Literal["mock"] = "mock"
+    telephony_provider: Literal["mock", "twilio"] = "mock"
     telephony_webhook_secret: SecretStr = SecretStr("dev-only-telephony-webhook-secret")
     whatsapp_provider: Literal["mock"] = "mock"
-    sms_provider: Literal["mock"] = "mock"
+    sms_provider: Literal["mock", "twilio"] = "mock"
+
+    # Twilio (voice + SMS). The public base URL is what Twilio calls back on and is part of every
+    # request signature, so it must be exactly the externally visible scheme://host[:port].
+    public_base_url: str | None = None
+    twilio_account_sid: str | None = None
+    twilio_auth_token: SecretStr | None = None
+    twilio_sms_from: str | None = None  # E.164 number or Messaging Service SID (MG...)
+    twilio_voice: str = "Polly.Raveena"  # Indian-English voice for <Say>
+    twilio_speech_language: str = "en-IN"
 
     # NLU: deterministic rule-based (default, offline) or Anthropic Claude
-    nlu_provider: Literal["rule_based", "anthropic"] = "rule_based"
+    # Default for businesses that don't choose; each business can override in its agent settings.
+    nlu_provider: Literal["rule_based", "anthropic", "hybrid"] = "rule_based"
     anthropic_api_key: SecretStr | None = None
     anthropic_model: str = "claude-opus-5-5"
     anthropic_effort: str = "low"  # latency-sensitive voice turns

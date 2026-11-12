@@ -8,8 +8,9 @@ import streamlit as st
 st.title("Settings")
 cfg = api.get("/business/config")
 ro = not api.can("config:write")
-t_ret, t_res, t_closed, t_tpl, t_notif, t_audit = st.tabs(
+t_staff, t_ret, t_res, t_closed, t_tpl, t_notif, t_audit = st.tabs(
     [
+        "Staff alerts",
         "Privacy & retention",
         "Resources",
         "Closures & special hours",
@@ -18,6 +19,57 @@ t_ret, t_res, t_closed, t_tpl, t_notif, t_audit = st.tabs(
         "Audit log",
     ]
 )
+
+with t_staff:
+    st.caption(
+        "These people receive live call transfers (the first one), urgent alerts as soon as a caller needs "
+        "a person, and a daily summary of open tasks. The location's escalation phone (Business Knowledge → "
+        "Profile & hours) is always included."
+    )
+    current = cfg["escalation_contacts"] or []
+    rows = pd.DataFrame(
+        [
+            {
+                "name": c.get("name", ""),
+                "phone": c.get("phone", ""),
+                "urgent": c.get("urgent", True),
+                "digest": c.get("digest", True),
+            }
+            for c in current
+        ]
+        or [{"name": "", "phone": "", "urgent": True, "digest": True}]
+    )
+    edited = st.data_editor(
+        rows,
+        num_rows="dynamic",
+        use_container_width=True,
+        disabled=ro,
+        column_config={
+            "name": st.column_config.TextColumn("Name", required=True),
+            "phone": st.column_config.TextColumn("Mobile number", required=True),
+            "urgent": st.column_config.CheckboxColumn("Urgent alerts"),
+            "digest": st.column_config.CheckboxColumn("Daily summary"),
+        },
+        key="staff_contacts",
+    )
+    if st.button("Save staff contacts", disabled=ro, type="primary"):
+        contacts = [
+            {
+                "name": r["name"].strip(),
+                "phone": r["phone"].strip(),
+                "urgent": bool(r["urgent"]),
+                "digest": bool(r["digest"]),
+            }
+            for r in edited.to_dict("records")
+            if str(r.get("name") or "").strip() and str(r.get("phone") or "").strip()
+        ]
+        try:
+            api.patch(
+                "/business/config", json={"expected_version": cfg["version"], "escalation_contacts": contacts}
+            )
+            st.success(f"Saved {len(contacts)} contact(s).")
+        except api.ApiError as e:
+            api.show_error(e)
 
 with t_ret, st.form("ret"):
     r = cfg["retention_policy"]
@@ -28,9 +80,6 @@ with t_ret, st.form("ret"):
         cfg["allow_model_training"],
         help="Off by default. Customer data is never used for training without this consent.",
     )
-    contacts = st.text_area(
-        "Escalation contacts (JSON list of {name, phone})", json.dumps(cfg["escalation_contacts"])
-    )
     if st.form_submit_button("Save", disabled=ro):
         try:
             api.patch(
@@ -39,7 +88,6 @@ with t_ret, st.form("ret"):
                     "expected_version": cfg["version"],
                     "retention_policy": {"recording_days": rec_days, "transcript_days": tr_days},
                     "allow_model_training": training,
-                    "escalation_contacts": json.loads(contacts or "[]"),
                 },
             )
             st.success("Saved")

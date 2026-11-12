@@ -86,7 +86,10 @@ def patch_config(
         if val is not None:
             setattr(cfg, field, val.model_dump())
             changed.append(field)
-    for field in ("message_templates", "escalation_contacts", "allow_model_training"):
+    if body.escalation_contacts is not None:
+        cfg.escalation_contacts = [c.model_dump() for c in body.escalation_contacts]
+        changed.append("escalation_contacts")
+    for field in ("message_templates", "allow_model_training"):
         val = getattr(body, field)
         if val is not None:
             setattr(cfg, field, val)

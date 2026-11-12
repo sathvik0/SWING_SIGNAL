@@ -7,3 +7,4 @@ var/
 .mypy_cache/
 .ruff_cache/
 *.egg-info/
+evals/real_calls*.jsonl

@@ -8,6 +8,10 @@ and staff manage everything in a dashboard.
 Restaurants are the first vertical. Nothing restaurant-specific is hard-coded: a salon, clinic, garage or
 hotel uses the same engine with a different booking policy, resource types and knowledge entries.
 
+> **Real phone calls:** a Twilio adapter (speech in, Indian-English voice out, live transfer, SMS)
+> is built and tested with signed webhooks. To call it, follow [docs/GO_LIVE_PHONE.md](docs/GO_LIVE_PHONE.md):
+> it needs your Twilio account and a public HTTPS tunnel, about 15 minutes.
+>
 > **Milestone 1 status:** the vertical slice works end to end and is tested:
 > voice → intent → availability → confirmation → database → dashboard → notification.
 > Telephony, WhatsApp and SMS use **mock providers**. The Claude-based NLU and S3 storage are written but
@@ -21,9 +25,9 @@ hotel uses the same engine with a different booking policy, resource types and k
 | `app/static/simulator.html` | Browser voice simulator (speech in/out, barge-in, optional recording) |
 | `dashboard/` | Streamlit admin dashboard (12 pages) |
 | `migrations/` | Alembic migrations: schema, RLS policies, grants, seed roles |
-| `tests/` | 110 pytest tests against real PostgreSQL |
+| `tests/` | 151 pytest tests against real PostgreSQL |
 | `scripts/` | DB bootstrap SQL, demo seed |
-| `docs/` | [Architecture](docs/ARCHITECTURE.md) · [Database](docs/DATABASE.md) · [Integrations](docs/INTEGRATIONS.md) · [Security checklist](docs/SECURITY_CHECKLIST.md) · [AWS plan](docs/AWS_DEPLOYMENT.md) · [Roadmap](docs/ROADMAP.md) · [Test results](docs/TEST_RESULTS.md) · [Review findings](docs/REVIEW.md) · [Product review](docs/PRODUCT_REVIEW.md) |
+| `docs/` | [Architecture](docs/ARCHITECTURE.md) · [Database](docs/DATABASE.md) · [Integrations](docs/INTEGRATIONS.md) · [Security checklist](docs/SECURITY_CHECKLIST.md) · [AWS plan](docs/AWS_DEPLOYMENT.md) · [Roadmap](docs/ROADMAP.md) · [Test results](docs/TEST_RESULTS.md) · [Review findings](docs/REVIEW.md) · [Product review](docs/PRODUCT_REVIEW.md) · [Go live on a phone number](docs/GO_LIVE_PHONE.md) |
 
 `script1.py` is an unrelated 2019 hackathon script that was already in the repository. It is kept
 unchanged.
@@ -87,3 +91,13 @@ mypy app
   plus a matching caller ID or name. A phone number alone is never enough.
 * **Messaging failures can't undo a booking.** Notifications go through a transactional outbox. A failed
   message is retried, recorded and shown on the dashboard, and the reservation stays as it is.
+
+## Measuring language understanding
+
+```bash
+python -m scripts.eval_nlu                                  # rules baseline (offline)
+ANTHROPIC_API_KEY=sk-ant-... python -m scripts.eval_nlu --provider all   # rules vs Claude vs hybrid
+python -m scripts.export_call_utterances --days 14          # real calls -> evals/real_calls.jsonl to label
+```
+
+Each business chooses rules, hybrid or Claude in AI Agent Configuration.

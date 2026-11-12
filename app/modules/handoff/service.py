@@ -5,14 +5,15 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
+from typing import Any
 
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from app.models import Call, CallStatus, CallTranscript, FollowUpTask, TaskType
+from app.models import Call, CallStatus, CallSummary, CallTranscript, FollowUpTask, TaskType
 from app.modules.audit.service import record_audit
 from app.modules.telephony.providers import TransferResult, get_telephony
-from app.modules.tenancy.service import BusinessConfig, get_location
+from app.modules.tenancy.service import BusinessConfig, get_location, load_config
 
 
 @dataclass
@@ -43,6 +44,7 @@ def create_task(
     context: dict,
     priority: int = 2,
     due_minutes: int = 30,
+    alert_at: datetime | None = None,
 ) -> FollowUpTask:
     task = FollowUpTask(
         business_id=call.business_id,
@@ -58,6 +60,10 @@ def create_task(
     )
     db.add(task)
     db.flush()
+    if priority == 1:
+        from app.modules.alerts.service import alert_for_task  # local import: alerts imports outbox
+
+        alert_for_task(db, load_config(db, call.business_id), task, send_at=alert_at)
     record_audit(
         db,
         business_id=call.business_id,
@@ -69,6 +75,35 @@ def create_task(
         details={"type": task_type.value, "title": title},
     )
     return task
+
+
+def transfer_target(config: BusinessConfig, loc: Any) -> str | None:
+    """The number a live transfer rings: the location's escalation phone, else the first contact."""
+    return loc.escalation_phone or next(
+        (c.get("phone") for c in config.escalation_contacts if c.get("phone")), None
+    )
+
+
+def dial_failed(db: Session, call: Call, dial_status: str) -> FollowUpTask:
+    """A live transfer rang but nobody answered: keep the caller's context and page staff."""
+    call.outcome = "follow_up_required"
+    summary = db.scalar(
+        select(CallSummary).where(CallSummary.business_id == call.business_id, CallSummary.call_id == call.id)
+    )
+    if summary is not None:
+        summary.follow_up_required = True
+        summary.outcome = call.outcome
+        summary.summary += f" Transfer was not answered ({dial_status}); callback task created."
+    return create_task(
+        db,
+        call,
+        TaskType.ESCALATION,
+        "Call back caller: nobody answered the transfer",
+        f"The phone transfer was not answered ({dial_status}).",
+        {"dial_status": dial_status},
+        priority=1,
+        due_minutes=15,
+    )
 
 
 def transfer_to_human(
@@ -94,11 +129,10 @@ def transfer_to_human(
             due_minutes=max(
                 15, int(((next_open or datetime.now(UTC)) - datetime.now(UTC)).total_seconds() // 60) + 15
             ),
+            alert_at=next_open - timedelta(minutes=15) if next_open else None,
         )
         return HandoffResult(transferred=False, task_id=str(task.id), after_hours=True, next_open=next_open)
-    target = loc.escalation_phone or next(
-        (c.get("phone") for c in config.escalation_contacts if c.get("phone")), None
-    )
+    target = transfer_target(config, loc)
     error: str | None
     if target:
         provider = get_telephony(call.provider)

@@ -15,11 +15,13 @@ from pydantic import BaseModel, Field
 from sqlalchemy import select
 
 from app.core.config import get_settings
+from app.core.phone import normalize_phone
 from app.core.ratelimit import enforce
 from app.db.session import tenant_session
 from app.models import Call, CallStatus, CallTranscript
 from app.modules.auth.deps import TenantContext, require
 from app.modules.auth.permissions import P
+from app.modules.notifications.providers import read_simulated_inbox
 from app.modules.telephony.providers import get_telephony
 from app.modules.voice import orchestrator as orch
 
@@ -90,6 +92,18 @@ def sim_end(call_id: uuid.UUID, ctx: TenantContext = Depends(require(P.VOICE_SIM
     orch.end_call(ctx.db, call)
     ctx.db.commit()
     return {"status": call.status.value, "outcome": call.outcome}
+
+
+@router.get("/voice/simulator/inbox")
+def sim_inbox(phone: str, ctx: TenantContext = Depends(require(P.VOICE_SIMULATE))) -> list[dict[str, Any]]:
+    """Development only: text messages the mock SMS provider "sent" to `phone` for this business."""
+    s = get_settings()
+    if s.is_production or s.sms_provider != "mock":
+        raise HTTPException(404, "Not available")
+    number = normalize_phone(phone)
+    if number is None:
+        raise HTTPException(422, "Invalid phone number")
+    return read_simulated_inbox(number, str(ctx.business_id))
 
 
 # ------------------------------------------------------------------ mock telephony webhooks

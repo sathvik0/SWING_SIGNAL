@@ -35,6 +35,41 @@ with st.form("agent"):
         5,
         a["escalate_after_misunderstandings"],
     )
+    st.subheader("Guests, staff and understanding")
+    g1, g2 = st.columns(2)
+    reminders = g1.checkbox('Send guests a reminder ("Reply C to cancel")', a["reminders_enabled"])
+    rem_hours = g2.number_input("Hours before the booking", 1, 72, a["reminder_hours_before"])
+    sms_codes = g1.checkbox(
+        "Let callers without their code verify by SMS",
+        a["sms_verification_enabled"],
+        help="A one-time code is texted to the phone number on the booking.",
+    )
+    alert_channel = g2.selectbox(
+        "Staff alerts by",
+        ["sms", "whatsapp"],
+        index=["sms", "whatsapp"].index(a["alert_channel"]),
+        format_func=str.upper,
+        help="Who gets them: Settings → Staff alerts.",
+    )
+    digest_hour = g1.selectbox(
+        "Daily summary of open tasks",
+        [None, *range(24)],
+        index=0 if a["daily_digest_hour"] is None else a["daily_digest_hour"] + 1,
+        format_func=lambda h: "Off" if h is None else f"{h:02d}:00",
+    )
+    nlu_labels = {
+        None: "Platform default",
+        "rule_based": "Rules (instant, free)",
+        "hybrid": "Hybrid: rules, Claude when unsure",
+        "anthropic": "Claude for every turn",
+    }
+    nlu_mode = g2.selectbox(
+        "Language understanding",
+        list(nlu_labels),
+        index=list(nlu_labels).index(a.get("nlu_mode")),
+        format_func=lambda m: nlu_labels[m],
+        help="Claude modes need an Anthropic API key on the server and add about a second per turn.",
+    )
     st.subheader("Booking policy")
     c1, c2, c3 = st.columns(3)
     mode = c1.selectbox(
@@ -72,6 +107,12 @@ with st.form("agent"):
                         "language": lang,
                         "notification_channel": channel,
                         "escalate_after_misunderstandings": esc,
+                        "reminders_enabled": reminders,
+                        "reminder_hours_before": rem_hours,
+                        "sms_verification_enabled": sms_codes,
+                        "alert_channel": alert_channel,
+                        "daily_digest_hour": digest_hour,
+                        "nlu_mode": nlu_mode,
                     },
                     "booking_policy": {
                         **bp,

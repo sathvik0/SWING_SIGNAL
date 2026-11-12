@@ -65,18 +65,18 @@ def _next_seq(db: Session, call: Call) -> int:
     return 0 if cur is None else cur + 1
 
 
-def _append(db: Session, call: Call, speaker: Speaker, text: str, **meta: Any) -> None:
-    db.add(
-        CallTranscript(
-            business_id=call.business_id,
-            call_id=call.id,
-            sequence=_next_seq(db, call),
-            speaker=speaker,
-            text=text,
-            meta=meta,
-        )
+def _append(db: Session, call: Call, speaker: Speaker, text: str, **meta: Any) -> CallTranscript:
+    row = CallTranscript(
+        business_id=call.business_id,
+        call_id=call.id,
+        sequence=_next_seq(db, call),
+        speaker=speaker,
+        text=text,
+        meta=meta,
     )
+    db.add(row)
     db.flush()
+    return row
 
 
 def _agent(db: Session, call: Call) -> ReceptionistAgent:
@@ -90,7 +90,11 @@ def _agent(db: Session, call: Call) -> ReceptionistAgent:
     )
     tools = VoiceTools(db, ctx, call, config)
     return ReceptionistAgent(
-        tools=tools, config=config, location=location, nlu=get_nlu(), state=call.dialogue_state
+        tools=tools,
+        config=config,
+        location=location,
+        nlu=get_nlu(config.agent.nlu_mode),
+        state=call.dialogue_state,
     )
 
 
@@ -176,10 +180,22 @@ def handle_turn(db: Session, call: Call, text: str, *, interrupted: bool = False
         )
         if last is not None:
             last.interrupted = True
-    _append(db, call, Speaker.CALLER, text)
+    caller_line = _append(db, call, Speaker.CALLER, text)  # first, so tasks made this turn include it
     before = len(call.actions or [])
     agent = _agent(db, call)
     result = agent.handle(text)
+    # What the language layer understood is kept with the caller's words, so real calls can be
+    # exported, labelled and used to measure accuracy (scripts/export_call_utterances.py).
+    meta: dict[str, Any] = {}
+    if agent.last_nlu is not None and agent.last_context is not None:
+        meta = {
+            "expecting": agent.last_context.expecting,
+            "active_intent": agent.last_context.active_intent,
+            "today": agent.last_context.today.isoformat(),
+            "nlu": agent.last_nlu.model_dump(mode="json", exclude_defaults=True),
+            "nlu_source": getattr(agent.nlu, "last_source", type(agent.nlu).__name__),
+        }
+    caller_line.meta = meta
     call.dialogue_state = agent.state()
     _append(db, call, Speaker.AGENT, result.text)
     meter(db, call.business_id, "agent_turns", 1, f"call:{call.id}:turn:{agent.s.turns}")

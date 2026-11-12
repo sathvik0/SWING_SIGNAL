@@ -9,8 +9,17 @@ import uuid
 from alembic import op
 
 from app.core.config import get_settings
-from app.models import TENANT_TABLES
 from app.modules.auth.permissions import SYSTEM_ROLES
+
+# Frozen at the time of this migration. Never import the live list from app.models here: tables
+# added by later migrations don't exist yet when this runs on a fresh database.
+TENANT_TABLES = [
+    "business_users", "business_locations", "business_configurations", "phone_numbers", "customers",
+    "business_customers", "business_knowledge", "calls", "call_recordings", "call_transcripts",
+    "call_summaries", "reservation_resources", "availability_slots", "reservations",
+    "reservation_change_history", "idempotency_records", "notifications", "notification_deliveries",
+    "follow_up_tasks", "usage_records",
+]  # fmt: skip
 
 revision = "0002"
 down_revision = "0001"

@@ -47,6 +47,26 @@ build (P0 below).
 | Low | "Phone voice" setting looked active but does nothing yet | Labelled as not active until a phone provider is connected |
 | Low | Customer history listed calls by internal ID | Shows date, what they wanted and the result |
 
+## Update 2026-11-12: the five P0 items are built
+
+| P0 item | Status |
+|---|---|
+| 1. Alert staff | **Built.** Urgent tasks (failed transfers, a caller wanting a person, unanswered transfers) send an SMS to staff contacts at once; out-of-hours alerts are held until 15 minutes before opening. A daily summary of open tasks goes out at a chosen hour. Staff contacts are edited in Settings → Staff alerts. |
+| 2. Verify by one-time SMS code | **Built.** "I don't have the code" sends a code to the phone number on file (never to a number the caller supplies). Reading it back verifies the caller; if they have several bookings they pick one. Codes are hashed, expire in 10 minutes, allow 3 tries, and are limited to 3 sends per number per hour across all calls. The SMS text is wiped once sent. |
+| 3. Reminders with "reply C to cancel" | **Built.** Sent a configurable number of hours before (default 4), never for last-minute bookings, and sent again if the booking moves. A reply of C cancels only the booking that reminder was about, under the normal cancellation rules, and confirms by SMS. |
+| 4. Real phone number | **Built, not yet connected.** Twilio voice (speech recognition, Indian-English voice, barge-in, live transfer with a fallback when nobody answers) and Twilio SMS (sending, delivery status, replies). Every webhook is signature-checked. Connecting a number needs your Twilio account and a public URL: see [GO_LIVE_PHONE.md](GO_LIVE_PHONE.md). |
+| 5. Measure Claude understanding | **Built; Claude run pending a key.** Each business picks rules, hybrid (rules first, Claude when unsure) or Claude. 70 labelled utterances; rules score 90% of cases fully right (93% intent). Real calls are logged with what the AI understood and can be exported, labelled and scored. Running the Claude comparison needs an Anthropic API key (one command, in the README). |
+
+Also found and fixed while building these:
+- Hybrid mode skipped Claude when the rules spotted a keyword but missed the details. It now also
+  asks Claude when the caller said numbers the rules couldn't place.
+- Migration 0002 read the live table list, so a fresh install broke after a table was added. It now
+  has a frozen list.
+- `scripts/db_bootstrap.sql` created databases in the cluster's default encoding. On `SQL_ASCII`
+  clusters (common in minimal containers) every migration failed. Databases are now always UTF-8.
+- In the browser simulator, texts went to a mock provider nobody could see. A development-only
+  "Caller's phone" inbox now shows them, so the SMS-code flow can be tested end to end.
+
 ## Open issues, prioritised
 
 ### P0: before a real restaurant uses it

@@ -27,6 +27,8 @@ from app.modules.knowledge.router import router as knowledge_router
 from app.modules.notifications.router import router as notifications_router
 from app.modules.recordings.router import router as recordings_router
 from app.modules.reservations.router import router as reservations_router
+from app.modules.telephony.twilio import configure_providers
+from app.modules.telephony.twilio_router import router as twilio_router
 from app.modules.tenancy.router import router as tenancy_router
 from app.modules.voice.router import router as voice_router
 
@@ -68,6 +70,7 @@ class RequestContextMiddleware(BaseHTTPMiddleware):
 def create_app() -> FastAPI:
     settings = get_settings()
     configure_logging(settings.log_level)
+    configure_providers()  # fails fast if Twilio is selected but not fully configured
     app = FastAPI(
         title="AI Receptionist Platform",
         version="0.1.0",
@@ -104,7 +107,10 @@ def create_app() -> FastAPI:
             {"detail": "Internal server error", "request_id": request_id_var.get()}, status_code=500
         )
 
+    # Specific provider routes first: the generic /telephony/{provider}/... and
+    # /messaging/{provider}/... routes would otherwise capture "twilio".
     for r in (
+        twilio_router,
         auth_router,
         tenancy_router,
         reservations_router,

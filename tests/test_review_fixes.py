@@ -345,7 +345,15 @@ def test_greeting_thanks_and_repeat_requests(tenant: Tenant):
     assert "Goodbye" in c2.say("thanks") and c2.ended
 
 
-def test_caller_without_code_is_offered_staff(tenant: Tenant):
+def test_caller_without_code_is_offered_staff_when_sms_codes_are_off(tenant: Tenant):
+    with tenant_session(tenant.business_id) as db:
+        db.execute(
+            text(
+                "UPDATE business_configurations SET agent_settings = "
+                "jsonb_set(agent_settings, '{sms_verification_enabled}', 'false')"
+            )
+        )
+        db.commit()
     c = Conversation(tenant)
     c.say("I want to change my booking")
     assert "connect you" in c.say("I don't remember the code")

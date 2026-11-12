@@ -28,6 +28,9 @@
   .act { font: 12px ui-monospace, monospace; padding: 6px 8px; border-left: 3px solid var(--accent); margin: 4px 0; word-break: break-word; }
   .act.fail { border-color: var(--bad); }
   #status { font-size: 13px; color: var(--muted); } .err { color: var(--bad); }
+  .sms { background: color-mix(in srgb, var(--accent) 10%, transparent); border-radius: 12px; padding: 8px 10px; margin: 8px 0; font-size: 14px; }
+  .sms time { display: block; font-size: 11px; color: var(--muted); margin-top: 2px; }
+  .hint { font-size: 13px; color: var(--muted); }
   .pill { display:inline-block; font-size: 12px; padding: 2px 8px; border-radius: 99px; border:1px solid var(--line); }
 </style>
 </head>
@@ -69,9 +72,16 @@
       </div>
       <div id="status"></div>
     </section>
-    <aside class="card">
-      <strong>Backend actions</strong> <span class="pill" id="expecting"></span>
-      <div id="actions"></div>
+    <aside>
+      <section class="card">
+        <strong>📱 Caller's phone</strong> <span class="pill">simulated SMS</span>
+        <div id="inbox"><p class="hint">Text messages sent to the caller ID appear here: booking
+        confirmations, one-time codes and reminders.</p></div>
+      </section>
+      <section class="card">
+        <strong>Backend actions</strong> <span class="pill" id="expecting"></span>
+        <div id="actions"></div>
+      </section>
     </aside>
   </div>
 </main>
@@ -105,6 +115,24 @@ function addActions(actions) {
     $("actions").prepend(d);
   }
 }
+let inboxTimer = null, inboxPhone = null;
+async function refreshInbox() {
+  if (!inboxPhone) return;
+  try {
+    const msgs = await api(`/voice/simulator/inbox?phone=${encodeURIComponent(inboxPhone)}`);
+    const box = $("inbox"); box.innerHTML = "";
+    if (!msgs.length) { box.innerHTML = '<p class="hint">No messages yet. Texts take a few seconds to arrive.</p>'; return; }
+    for (const m of msgs.slice(-6).reverse()) {
+      const d = document.createElement("div"); d.className = "sms"; d.textContent = m.body;
+      const t = document.createElement("time"); t.textContent = new Date(m.at * 1000).toLocaleTimeString();
+      d.appendChild(t); box.appendChild(d);
+    }
+  } catch (e) { /* inbox is a development aid: ignore if unavailable */ }
+}
+function watchInbox(phone) {
+  inboxPhone = phone; clearInterval(inboxTimer); refreshInbox(); inboxTimer = setInterval(refreshInbox, 3000);
+}
+
 function setStatus(t, isErr) { $("status").textContent = t; $("status").className = isErr ? "err" : ""; }
 
 let lastAgentEl = null;
@@ -150,6 +178,7 @@ $("start").onclick = async () => {
     callId = r.call_id; $("transcript").innerHTML = ""; $("actions").innerHTML = "";
     $("call").hidden = false; $("start").disabled = true;
     lastAgentEl = addMsg("agent", r.text); speak(r.text);
+    watchInbox($("caller").value);
     if (r.recording_enabled && $("record").checked) startRecording();
     $("text").focus();
   } catch (e) { setStatus(e.message, true); }

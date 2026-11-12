@@ -41,7 +41,7 @@ select = ["E", "F", "I", "B", "UP", "S", "SIM", "RUF"]
 ignore = ["S101", "B008", "RUF012", "S311", "UP042", "E501"]  # line length is enforced by `ruff format`
 
 [tool.ruff.lint.per-file-ignores]
-"tests/*" = ["S105", "S106", "S108", "S608", "E501"]
+"tests/*" = ["S105", "S106", "S108", "S608", "E501", "S314", "S603"]  # S314: tests parse our own TwiML
 "migrations/*" = ["E501", "S608"]
 "dashboard/*" = ["E501"]
 

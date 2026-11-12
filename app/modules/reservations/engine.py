@@ -745,6 +745,8 @@ class ReservationEngine:
             is_override = not available
         try:
             with self.db.begin_nested():
+                if new_start != r.starts_at:
+                    r.reminder_sent_at = None  # remind again about the new time
                 r.starts_at, r.ends_at, r.party_size = new_start, new_end, new_party
                 r.resource_id = resource.id if resource else None
                 r.is_override = is_override

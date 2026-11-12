@@ -24,6 +24,7 @@ from app.modules.notifications.providers import (
     TransientProviderError,
     get_provider,
 )
+from app.modules.tenancy.schemas import SENSITIVE_TEMPLATES
 from app.modules.tenancy.service import load_config
 from app.modules.usage.service import meter
 
@@ -71,7 +72,12 @@ def _deliver(db: Session, n: Notification, now: datetime) -> None:
     try:
         cfg = load_config(db, n.business_id)
         body = render(cfg.templates.get(n.template_key, ""), n.payload)
-        result = provider.send(to=n.recipient, body=body, template_key=n.template_key, params=n.payload)
+        result = provider.send(
+            to=n.recipient,
+            body=body,
+            template_key=n.template_key,
+            params={**n.payload, "_business_id": str(n.business_id)},
+        )
     except TransientProviderError as exc:
         db.add(
             NotificationDelivery(
@@ -93,6 +99,8 @@ def _deliver(db: Session, n: Notification, now: datetime) -> None:
                 seconds=s.notification_base_backoff_seconds * 2 ** (n.attempts - 1)
             )
     except PermanentProviderError as exc:
+        if n.template_key in SENSITIVE_TEMPLATES:
+            n.payload = {}
         db.add(
             NotificationDelivery(
                 business_id=n.business_id,
@@ -116,6 +124,8 @@ def _deliver(db: Session, n: Notification, now: datetime) -> None:
             )
         )
         n.status, n.sent_at, n.locked_until, n.last_error = NotificationStatus.SENT, now, None, None
+        if n.template_key in SENSITIVE_TEMPLATES:
+            n.payload = {}  # one-time codes must not stay readable in the database
         meter(db, n.business_id, "messages_sent", 1, f"notification:{n.id}")
     db.commit()
     log_event(
@@ -196,10 +206,14 @@ def record_delivery_status(provider_message_id: str, status: str) -> bool:
 def main() -> None:  # pragma: no cover - process entrypoint
     """Worker loop: outbox dispatch, stale-call sweep (every minute), retention purge (hourly).
     A failing iteration (database restart, bad row) is logged and retried; the loop never exits."""
+    from app.modules.alerts.service import enqueue_daily_digests
     from app.modules.recordings.retention import purge_expired
+    from app.modules.reminders.service import send_due_reminders
+    from app.modules.telephony.twilio import configure_providers
     from app.modules.voice.orchestrator import close_stale_calls
 
     configure_logging(get_settings().log_level)
+    configure_providers()
     last_purge = last_sweep = 0.0
     while True:
         try:
@@ -208,6 +222,8 @@ def main() -> None:  # pragma: no cover - process entrypoint
                 purge_expired()
             if time.monotonic() - last_sweep > 60:
                 last_sweep = time.monotonic()
+                send_due_reminders()
+                enqueue_daily_digests()  # idempotent per contact per day; only fires at the digest hour
                 closed = close_stale_calls()
                 if closed:
                     log_event(log, "calls.stale_closed", count=closed)

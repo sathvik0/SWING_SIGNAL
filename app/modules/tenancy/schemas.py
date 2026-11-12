@@ -51,6 +51,17 @@ class AgentSettings(BaseModel):
     max_verification_attempts: int = Field(default=3, ge=1, le=5)
     escalate_after_misunderstandings: int = Field(default=2, ge=1, le=5)
     notification_channel: Literal["whatsapp", "sms"] = "whatsapp"
+    # Language understanding for this business: deterministic rules, Claude, or rules first with
+    # Claude only when the rules can't tell what the caller wants. None = platform default.
+    nlu_mode: Literal["rule_based", "anthropic", "hybrid"] | None = None
+    # Guest reminders ("reply C to cancel"), sent this many hours before the booking.
+    reminders_enabled: bool = True
+    reminder_hours_before: int = Field(default=4, ge=1, le=72)
+    # Staff alerts: urgent tasks go out immediately; a digest of open tasks once a day.
+    alert_channel: Literal["sms", "whatsapp"] = "sms"
+    daily_digest_hour: int | None = Field(default=10, ge=0, le=23)
+    # One-time SMS codes let callers without their confirmation code verify a booking.
+    sms_verification_enabled: bool = True
 
 
 class RetentionPolicy(BaseModel):
@@ -71,7 +82,20 @@ DEFAULT_TEMPLATES: dict[str, str] = {
     "reservation_cancelled": (
         "Hi $customer_name, your $booking_noun at $business_name on $when has been cancelled."
     ),
+    "reservation_reminder": (
+        "Reminder: your $booking_noun at $business_name for $party_size is $when. "
+        "Reply C to cancel. To make a change, call us."
+    ),
+    "verification_code": (
+        "$code is your $business_name verification code. It expires in 10 minutes. "
+        "Never share it with anyone except our receptionist on your call."
+    ),
+    "staff_alert": "[$business_name] URGENT: $title. $details",
+    "staff_digest": "[$business_name] $count follow-up task(s) waiting: $items",
 }
+
+# Templates that carry secrets: their payload is wiped once the message has been handed over.
+SENSITIVE_TEMPLATES = {"verification_code"}
 
 
 def validate_operating_hours(hours: dict[str, Any]) -> dict[str, list[list[str]]]:
@@ -137,6 +161,26 @@ class ConfigurationOut(BaseModel):
     version: int
 
 
+class StaffContact(BaseModel):
+    """A person who receives live transfers and alerts."""
+
+    model_config = ConfigDict(extra="forbid")
+    name: str = Field(min_length=1, max_length=100)
+    phone: str = Field(min_length=6, max_length=24)
+    urgent: bool = True  # gets urgent alerts immediately
+    digest: bool = True  # gets the daily summary of open tasks
+
+    @field_validator("phone")
+    @classmethod
+    def _phone(cls, v: str) -> str:
+        from app.core.phone import normalize_phone
+
+        p = normalize_phone(v)
+        if p is None:
+            raise ValueError("invalid phone number")
+        return p
+
+
 class ConfigurationPatch(BaseModel):
     model_config = ConfigDict(extra="forbid")
     booking_policy: BookingPolicy | None = None
@@ -144,6 +188,6 @@ class ConfigurationPatch(BaseModel):
     agent_settings: AgentSettings | None = None
     retention_policy: RetentionPolicy | None = None
     message_templates: dict[str, str] | None = None
-    escalation_contacts: list[dict[str, str]] | None = None
+    escalation_contacts: list[StaffContact] | None = None
     allow_model_training: bool | None = None
     expected_version: int | None = None

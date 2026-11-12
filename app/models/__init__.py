@@ -503,6 +503,7 @@ class Reservation(UUIDPk, Timestamps, Base):
     cancellation_reason: Mapped[str | None] = mapped_column(String(255))
     late_cancellation: Mapped[bool] = mapped_column(Boolean, default=False)
     created_by_user_id: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True), ForeignKey("users.id"))
+    reminder_sent_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     version: Mapped[int] = mapped_column(Integer, default=1)
 
     customer: Mapped[Customer] = relationship(
@@ -531,6 +532,28 @@ class ReservationChangeHistory(UUIDPk, Timestamps, Base):
     actor_id: Mapped[str | None] = mapped_column(String(64))
     changes: Mapped[dict[str, Any]] = mapped_column(JSONB, default=dict)
     reason: Mapped[str | None] = mapped_column(String(255))
+
+
+class VerificationCode(UUIDPk, Timestamps, Base):
+    """One-time code sent by SMS to the phone number on file, so a caller can prove they own a
+    booking without its confirmation code. Only a hash of the code is stored."""
+
+    __tablename__ = "verification_codes"
+    __table_args__ = (
+        Index("ix_verification_codes_phone_created", "business_id", "phone_e164", "created_at"),
+    )
+    business_id: Mapped[uuid.UUID] = tenant_fk()
+    call_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("calls.id", ondelete="CASCADE")
+    )
+    customer_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("customers.id", ondelete="CASCADE")
+    )
+    phone_e164: Mapped[str] = mapped_column(String(20))
+    code_hash: Mapped[str] = mapped_column(String(64))
+    expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    attempts: Mapped[int] = mapped_column(Integer, default=0)
+    consumed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 
 
 class IdempotencyRecord(UUIDPk, Timestamps, Base):
@@ -649,6 +672,7 @@ class UsageRecord(UUIDPk, Base):
 
 
 TENANT_TABLES = [
+    "verification_codes",
     "business_users",
     "business_locations",
     "business_configurations",
