@@ -1,0 +1,39 @@
+# Swing Scanner & Backtester (NSE India)
+
+Daily swing-trading scanner + backtester for NSE stocks. **Educational use only, not
+investment advice. Past performance does not guarantee future results.**
+
+Build plan and design decisions: [docs/PLAN.md](docs/PLAN.md). Status: **step 2 of 9
+(data layer + indicators)**. The full README (daily usage, adding a strategy, reading the
+stats) comes in step 8.
+
+## Setup (backend, so far)
+
+```bash
+pip install -e ".[dev]"            # Python 3.11+
+cp .env.example .env               # optional; defaults work
+python -m backend.data.cli refresh-universes    # NSE Nifty 50/100/200/500 lists + sectors
+python -m backend.data.cli update --universe nifty500   # first run: 10y history, ~2 min
+python -m backend.data.cli status
+pytest                             # unit tests (offline)
+pytest -m network                  # live Yahoo smoke test
+```
+
+Run `update` again any time; it only fetches recent days (plus a 10-day overlap used to
+detect revised history). Other options: `--universe nifty50|nifty100|nifty200|watchlist`
+or `--symbols RELIANCE,TCS`. Edit `data/universes/watchlist.csv` for a custom list.
+
+## Data notes
+
+- Prices are split/bonus-adjusted (as Yahoo serves them, matching charting platforms).
+  Missing days are never forward-filled.
+- Yahoo sometimes misses a split/bonus adjustment, e.g. MOTILALOFS's 3:1 bonus in
+  Jan 2024 shows as a 75% "crash". When an overnight gap matches a standard split/bonus
+  ratio *and* the day's close confirms it, the earlier history is back-adjusted
+  automatically. Bars served on the wrong scale for one or two sessions (Yahoo's Muhurat
+  trading bars) are dropped.
+- Other moves larger than 50% (demergers like VEDL's in 2026, relistings, real crashes)
+  are kept and stored in the `price_anomalies` table. From step 3 on, signals and trades
+  that span them are excluded.
+- A symbol with no new bar for 21 days is marked inactive (delisted or suspended). Its
+  history is kept, and it is reactivated if data reappears.
