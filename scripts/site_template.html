@@ -1,0 +1,259 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Swing Scanner · NSE data snapshot</title>
+<style>
+  :root {
+    --bg: #f6f7f9; --card: #fff; --ink: #14171f; --muted: #5b6475; --line: #e3e6eb;
+    --up: #0f8a5f; --down: #c9372c; --accent: #2457c5; --warn-bg: #fff7e6; --warn: #8a5a00;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root { --bg: #0f1115; --card: #171a21; --ink: #e8eaef; --muted: #9aa3b2; --line: #2a2f3a;
+            --up: #3ecf8e; --down: #ff6b5e; --accent: #7aa2ff; --warn-bg: #2b2210; --warn: #f0c26b; }
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; font: 15px/1.45 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+         background: var(--bg); color: var(--ink); padding-bottom: 64px; }
+  header { padding: 20px 16px 8px; max-width: 1200px; margin: 0 auto; }
+  h1 { font-size: 22px; margin: 0 0 4px; }
+  h2 { font-size: 17px; margin: 0 0 12px; }
+  .sub { color: var(--muted); font-size: 13px; }
+  main > *, .two > * { min-width: 0; }
+  main { max-width: 1200px; margin: 0 auto; padding: 0 12px; display: grid; gap: 14px; }
+  .card { background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 16px; }
+  .banner { background: var(--warn-bg); color: var(--warn); border-radius: 10px; padding: 10px 14px;
+            font-size: 13px; }
+  .kpis { display: grid; grid-template-columns: repeat(auto-fit, minmax(130px, 1fr)); gap: 10px; }
+  @media (max-width: 480px) { .kpis { grid-template-columns: 1fr 1fr; } .kpi .v { font-size: 17px; } }
+  .kpi { border: 1px solid var(--line); border-radius: 10px; padding: 10px 12px; }
+  .kpi .l { color: var(--muted); font-size: 12px; }
+  .kpi .v { font-size: 20px; font-weight: 650; font-variant-numeric: tabular-nums; }
+  .pill { display: inline-block; padding: 2px 10px; border-radius: 99px; font-weight: 600; font-size: 13px; }
+  .bull { background: color-mix(in srgb, var(--up) 15%, transparent); color: var(--up); }
+  .bear { background: color-mix(in srgb, var(--down) 15%, transparent); color: var(--down); }
+  .up { color: var(--up); } .down { color: var(--down); }
+  #chart { height: 340px; margin-top: 8px; width: 100%; position: relative; }
+  @media (max-width: 480px) { #chart { height: 280px; } }
+  .legend { display: flex; gap: 14px; flex-wrap: wrap; font-size: 12px; color: var(--muted); margin-top: 6px; }
+  .legend i { display: inline-block; width: 14px; height: 3px; vertical-align: middle; margin-right: 4px; }
+  .controls { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 10px; }
+  input, select { font: inherit; padding: 7px 10px; border-radius: 8px; border: 1px solid var(--line);
+                  background: var(--card); color: var(--ink); }
+  input[type=search] { flex: 1 1 180px; }
+  label.chk { display: flex; align-items: center; gap: 6px; font-size: 14px; }
+  .tablewrap { overflow-x: auto; border: 1px solid var(--line); border-radius: 10px; max-height: 70vh; }
+  table { border-collapse: collapse; width: 100%; font-size: 13px; font-variant-numeric: tabular-nums; }
+  th, td { padding: 7px 9px; text-align: right; white-space: nowrap; border-bottom: 1px solid var(--line); }
+  th { position: sticky; top: 0; background: var(--card); cursor: pointer; user-select: none; z-index: 2;
+       font-weight: 600; color: var(--muted); }
+  th.sorted { color: var(--accent); }
+  td:first-child, th:first-child { position: sticky; left: 0; background: var(--card); text-align: left; z-index: 1; }
+  th:first-child { z-index: 3; }
+  td.l, th.l { text-align: left; }
+  td .nm { display: block; color: var(--muted); font-size: 11px; max-width: 160px; overflow: hidden; text-overflow: ellipsis; }
+  .bars { display: grid; gap: 6px; }
+  .bar { display: grid; grid-template-columns: minmax(110px, 200px) 1fr 44px; gap: 8px; align-items: center; font-size: 13px; }
+  .bar .track { background: var(--line); border-radius: 4px; height: 10px; overflow: hidden; }
+  .bar .fill { height: 100%; background: var(--accent); border-radius: 4px; }
+  .bar .pct { text-align: right; font-variant-numeric: tabular-nums; }
+  ul.steps { list-style: none; padding: 0; margin: 0; display: grid; gap: 4px; font-size: 14px; }
+  ul.steps li::before { content: "○ "; color: var(--muted); }
+  ul.steps li.done::before { content: "● "; color: var(--up); }
+  ul.steps li.now::before { content: "◐ "; color: var(--accent); }
+  .hint { color: var(--muted); font-size: 12px; margin-top: 8px; }
+  footer { position: fixed; bottom: 0; left: 0; right: 0; background: var(--card); border-top: 1px solid var(--line);
+           padding: 9px 14px; font-size: 12px; text-align: center; color: var(--muted); z-index: 10; }
+  .two { display: grid; gap: 14px; grid-template-columns: 1fr; }
+  @media (min-width: 900px) { .two { grid-template-columns: 1fr 1fr; } }
+</style>
+</head>
+<body>
+<header>
+  <h1>Swing Scanner · NSE</h1>
+  <div class="sub" id="asof"></div>
+</header>
+<main>
+  <div class="banner">
+    <b>Preview: build step 2 of 9.</b> This is a snapshot of the data layer and indicators only.
+    There are <b>no trade signals</b> here yet; strategies and backtests arrive in steps 3–5.
+  </div>
+
+  <section class="card">
+    <h2>Market regime: Nifty 50 vs 200-day average <span id="regime" class="pill"></span></h2>
+    <div class="kpis" id="kpis"></div>
+    <div id="chart"></div>
+    <div class="legend">
+      <span><i style="background:#f2a93b"></i>20 EMA</span>
+      <span><i style="background:#7a5af8"></i>50 SMA</span>
+      <span><i style="background:#2457c5"></i>200 SMA</span>
+    </div>
+  </section>
+
+  <section class="card">
+    <h2>Nifty 500 indicator snapshot</h2>
+    <div class="controls">
+      <input type="search" id="q" placeholder="Search symbol or name">
+      <select id="sec"><option value="">All sectors</option></select>
+      <label class="chk"><input type="checkbox" id="n50"> Nifty 50 only</label>
+      <label class="chk"><input type="checkbox" id="liq" checked> Price ≥ ₹50 &amp; turnover ≥ ₹5 Cr</label>
+    </div>
+    <div class="tablewrap"><table id="tbl"><thead><tr></tr></thead><tbody></tbody></table></div>
+    <div class="hint" id="count"></div>
+    <div class="hint">
+      Tap a column to sort. <b>vs 200D</b>: % above/below the 200-day average. <b>RSI2 / RSI14</b>: Wilder RSI.
+      <b>ATR%</b>: 14-day ATR as % of price. <b>Vol×</b>: today's volume / prior 50-day average.
+      <b>RS 3M / 6M</b>: percentile rank (0–100) of return vs Nifty 50 over 63 / 126 days.
+      <b>From 52W hi</b>: % below the 52-week high. <b>Turnover</b>: 20-day average, ₹ crore.
+    </div>
+  </section>
+
+  <div class="two">
+    <section class="card">
+      <h2>Sector breadth: % of stocks above their 200-day average</h2>
+      <div class="sub" id="breadthAll" style="margin-bottom:10px"></div>
+      <div class="bars" id="breadth"></div>
+    </section>
+    <section class="card">
+      <h2>Data coverage &amp; quality</h2>
+      <div class="kpis" id="cov"></div>
+      <h2 style="margin-top:16px">Corrections &amp; anomalies</h2>
+      <div class="sub" style="margin-bottom:8px">
+        <b>auto_adjusted</b>: a split/bonus Yahoo had not applied; earlier prices were rescaled by the ratio.
+        <b>jump</b>: a move over 50% kept as-is (demerger, relisting, crash). Later steps exclude
+        signals and trades that span these dates.
+      </div>
+      <div class="tablewrap" style="max-height:none"><table id="anom"><thead><tr>
+        <th class="l">Symbol</th><th class="l">Date</th><th class="l">Kind</th><th>Value</th>
+      </tr></thead><tbody></tbody></table></div>
+    </section>
+  </div>
+
+  <section class="card">
+    <h2>Build progress</h2>
+    <ul class="steps">
+      <li class="done">1. Plan and folder structure</li>
+      <li class="done">2. Data layer, indicators and tests</li>
+      <li class="now">3. Strategy 1 end to end: scan → backtest → API → UI</li>
+      <li>4. Remaining 14 strategies with tests</li>
+      <li>5. Backtest reports, walk-forward, regime breakdown</li>
+      <li>6. Historical hit rate per signal</li>
+      <li>7. AI commentary layer</li>
+      <li>8. UI polish, Docker, README</li>
+      <li>9. ML probability model (optional)</li>
+    </ul>
+  </section>
+</main>
+<footer>Educational only, not investment advice. Past performance does not guarantee future results.</footer>
+
+<script src="https://unpkg.com/lightweight-charts@4.2.3/dist/lightweight-charts.standalone.production.js"></script>
+<script>
+const D = /*__DATA__*/null;
+const $ = (s) => document.querySelector(s);
+const fmt = (v, d = 2) => v == null ? "–" : v.toLocaleString("en-IN", {minimumFractionDigits: d, maximumFractionDigits: d});
+const signed = (v, d = 1, suf = "%") => v == null ? "–" :
+  `<span class="${v > 0 ? "up" : v < 0 ? "down" : ""}">${v > 0 ? "+" : ""}${fmt(v, d)}${suf}</span>`;
+const esc = (s) => String(s ?? "").replace(/[&<>"]/g, (c) => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
+
+$("#asof").textContent = `Data as of ${D.regime.date} close · page built ${D.built}`;
+
+// ---- regime
+const R = D.regime;
+$("#regime").textContent = R.above ? "Bullish: above" : "Bearish: below";
+$("#regime").className = "pill " + (R.above ? "bull" : "bear");
+$("#kpis").innerHTML = [
+  ["Nifty 50", fmt(R.close)], ["Day change", signed(R.chg1d, 2)],
+  ["200-day SMA", fmt(R.sma200)], ["Distance", signed(R.dist200, 2)],
+  ["Stocks > 200D", D.breadth_all + "%"],
+].map(([l, v]) => `<div class="kpi"><div class="l">${l}</div><div class="v">${v}</div></div>`).join("");
+
+// ---- chart
+(function () {
+  const el = $("#chart");
+  const dark = matchMedia("(prefers-color-scheme: dark)").matches;
+  const chart = LightweightCharts.createChart(el, {
+    autoSize: true,
+    layout: { background: { color: "transparent" }, textColor: dark ? "#9aa3b2" : "#5b6475" },
+    grid: { vertLines: { visible: false }, horzLines: { color: dark ? "#2a2f3a" : "#eef0f3" } },
+    rightPriceScale: { borderVisible: false }, timeScale: { borderVisible: false },
+  });
+  const cs = chart.addCandlestickSeries({
+    upColor: "#0f8a5f", downColor: "#c9372c", borderVisible: false,
+    wickUpColor: "#0f8a5f", wickDownColor: "#c9372c",
+  });
+  cs.setData(D.chart.candles);
+  for (const [k, c] of [["ema20", "#f2a93b"], ["sma50", "#7a5af8"], ["sma200", "#2457c5"]]) {
+    chart.addLineSeries({ color: c, lineWidth: 2, priceLineVisible: false, lastValueVisible: false })
+      .setData(D.chart[k]);
+  }
+  const n = D.chart.candles.length;
+  chart.timeScale().setVisibleLogicalRange({ from: n - (el.clientWidth < 600 ? 120 : 250), to: n + 3 });
+})();
+
+// ---- table
+const COLS = [
+  ["s", "Symbol", "l"], ["sec", "Sector", "l"], ["c", "Close"], ["d1", "1D"], ["d200", "vs 200D"],
+  ["r2", "RSI2"], ["r14", "RSI14"], ["atr", "ATR%"], ["vr", "Vol×"], ["rs3", "RS 3M"],
+  ["rs6", "RS 6M"], ["hi52", "From 52W hi"], ["to", "Turnover ₹Cr"],
+];
+let sortKey = "rs6", sortDir = -1;
+const head = $("#tbl thead tr");
+head.innerHTML = COLS.map(([k, l, a]) => `<th data-k="${k}" class="${a || ""}">${l}</th>`).join("");
+head.addEventListener("click", (e) => {
+  const k = e.target.closest("th")?.dataset.k; if (!k) return;
+  sortDir = k === sortKey ? -sortDir : (k === "s" || k === "sec" ? 1 : -1); sortKey = k; render();
+});
+[...new Set(D.rows.map((r) => r.sec).filter(Boolean))].sort().forEach((s) =>
+  $("#sec").insertAdjacentHTML("beforeend", `<option>${esc(s)}</option>`));
+["#q", "#sec", "#n50", "#liq"].forEach((s) => $(s).addEventListener("input", render));
+
+function cell(k, r) {
+  switch (k) {
+    case "s": return `<b>${esc(r.s)}</b><span class="nm">${esc(r.n)}</span>`;
+    case "sec": return esc(r.sec);
+    case "c": return fmt(r.c);
+    case "d1": return signed(r.d1, 2);
+    case "d200": case "hi52": return signed(r[k]);
+    case "atr": return fmt(r.atr) + "%";
+    case "vr": return fmt(r.vr) + "×";
+    case "rs3": case "rs6": return fmt(r[k], 0);
+    case "to": return fmt(r.to, 1);
+    default: return fmt(r[k], 1);
+  }
+}
+function render() {
+  const q = $("#q").value.trim().toLowerCase(), sec = $("#sec").value;
+  const n50 = $("#n50").checked, liq = $("#liq").checked;
+  const rows = D.rows.filter((r) =>
+    (!q || r.s.toLowerCase().includes(q) || (r.n || "").toLowerCase().includes(q)) &&
+    (!sec || r.sec === sec) && (!n50 || r.n50) && (!liq || (r.c >= 50 && r.to >= 5)));
+  rows.sort((a, b) => {
+    const x = a[sortKey], y = b[sortKey];
+    if (x == null) return 1; if (y == null) return -1;
+    return (typeof x === "string" ? x.localeCompare(y) : x - y) * sortDir;
+  });
+  head.querySelectorAll("th").forEach((th) => th.classList.toggle("sorted", th.dataset.k === sortKey));
+  $("#tbl tbody").innerHTML = rows.map((r) =>
+    "<tr>" + COLS.map(([k, , a]) => `<td class="${a || ""}">${cell(k, r)}</td>`).join("") + "</tr>").join("");
+  $("#count").textContent = `${rows.length} of ${D.rows.length} stocks shown`;
+}
+render();
+
+// ---- breadth
+$("#breadthAll").textContent = `Nifty 500 overall: ${D.breadth_all}% of stocks above their 200-day average`;
+$("#breadth").innerHTML = D.breadth.map((b) => `<div class="bar"><span>${esc(b.sec)} <span class="sub">(${b.n})</span></span>
+  <div class="track"><div class="fill" style="width:${b.pct}%"></div></div><span class="pct">${b.pct}%</span></div>`).join("");
+
+// ---- coverage
+const C = D.coverage;
+$("#cov").innerHTML = [
+  ["Stocks with data", C.symbols], ["Daily bars", C.bars.toLocaleString("en-IN")],
+  ["History from", C.first], ["Latest bar", C.last],
+].map(([l, v]) => `<div class="kpi"><div class="l">${l}</div><div class="v" style="font-size:16px">${v}</div></div>`).join("")
+  + (C.missing.length ? `<div class="kpi" style="grid-column:1/-1"><div class="l">No data from source</div><div>${C.missing.map(esc).join(", ")}</div></div>` : "");
+$("#anom tbody").innerHTML = D.anomalies.map((a) => `<tr><td class="l"><b>${esc(a.s)}</b></td><td class="l">${a.date}</td>
+  <td class="l">${a.kind}</td><td>${a.kind === "jump" ? signed(a.value * 100, 0) : "÷" + fmt(a.value, 2)}</td></tr>`).join("");
+</script>
+</body>
+</html>

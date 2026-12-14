@@ -37,3 +37,16 @@ or `--symbols RELIANCE,TCS`. Edit `data/universes/watchlist.csv` for a custom li
   that span them are excluded.
 - A symbol with no new bar for 21 days is marked inactive (delisted or suspended). Its
   history is kept, and it is reactivated if data reappears.
+
+## Static snapshot (GitHub Pages)
+
+`docs/index.html` is a read-only snapshot of the data layer (market regime, Nifty 500
+indicator table, sector breadth, data quality). Rebuild it after an update:
+
+```bash
+python -m backend.data.cli update --universe nifty500
+python scripts/build_site.py
+```
+
+Only completed sessions are stored: before 16:00 IST the day's bar is still forming, so
+the updater stops at the previous trading day.

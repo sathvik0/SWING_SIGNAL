@@ -152,3 +152,22 @@ def test_unadjusted_split_in_incremental_window_forces_resync(store):
     stored = store.load("AAA")
     assert stored["close"].pct_change().abs().max() < 0.2
     assert stored["close"].iloc[-1] == pytest.approx(raw["close"].iloc[-1])
+
+
+def test_last_complete_session_ist():
+    from backend.data.updater import last_complete_session
+
+    ist = dt.timezone(dt.timedelta(hours=5, minutes=30))
+    assert last_complete_session(dt.datetime(2026, 12, 14, 9, 29, tzinfo=ist)) == dt.date(
+        2026, 12, 13
+    )
+    assert last_complete_session(dt.datetime(2026, 12, 14, 16, 30, tzinfo=ist)) == dt.date(
+        2026, 12, 14
+    )
+
+
+def test_unfinished_session_bar_is_not_stored(store):
+    data = {"^NSEI": frame(0), "AAA": frame(1)}  # provider serves a bar dated TODAY
+    yesterday = TODAY - dt.timedelta(days=1)
+    DataUpdater(FakeProvider(data), store, CFG, today=yesterday).update(["AAA"])
+    assert store.load("AAA").index[-1] < pd.Timestamp(TODAY)

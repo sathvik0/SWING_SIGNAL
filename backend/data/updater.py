@@ -18,6 +18,7 @@ import datetime as dt
 import json
 import logging
 from dataclasses import dataclass, field
+from zoneinfo import ZoneInfo
 
 import pandas as pd
 from sqlalchemy.orm import Session
@@ -29,6 +30,16 @@ from backend.data.providers.base import DataProvider
 from backend.data.store import PriceStore
 
 log = logging.getLogger(__name__)
+
+IST = ZoneInfo("Asia/Kolkata")
+SESSION_FINAL = dt.time(16, 0)  # NSE closes 15:30 IST; bars are final a little later
+
+
+def last_complete_session(now: dt.datetime | None = None) -> dt.date:
+    """Latest date whose daily bar is final. Before 16:00 IST today's bar is still
+    forming (Yahoo serves it live), so it must not be stored as a completed day."""
+    now = (now or dt.datetime.now(dt.UTC)).astimezone(IST)
+    return now.date() if now.time() >= SESSION_FINAL else now.date() - dt.timedelta(days=1)
 
 
 @dataclass
@@ -60,7 +71,8 @@ class DataUpdater:
         self.provider = provider
         self.store = store
         self.cfg = cfg
-        self.today = today or dt.date.today()
+        # last date we accept bars for; anything later is an unfinished session
+        self.today = today or last_complete_session()
 
     # ------------------------------------------------------------------ public
     def update(self, symbols: list[str], universe: str = "custom") -> UpdateReport:
@@ -103,6 +115,7 @@ class DataUpdater:
             self._fail(sym, err, report)
 
         for sym, raw in result.data.items():
+            raw = raw[raw.index <= pd.Timestamp(self.today)]
             try:
                 incremental = last.get(sym) is not None
                 # incremental windows are cleaned without split-fixing: a fix must cover
@@ -169,7 +182,9 @@ class DataUpdater:
         if sym not in result.data:
             self._fail(sym, f"re-sync failed: {result.errors.get(sym, 'no data')}", report)
             return
-        df, rep = clean_ohlcv(result.data[sym], is_index=sym.startswith("^"))
+        raw = result.data[sym]
+        df, rep = clean_ohlcv(raw[raw.index <= pd.Timestamp(self.today)],
+                              is_index=sym.startswith("^"))
         self._log_cleaning(sym, rep)
         gaps = find_gaps(df.index)
         if gaps:
