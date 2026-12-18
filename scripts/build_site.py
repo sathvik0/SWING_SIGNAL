@@ -24,6 +24,8 @@ from backend import indicators as ind  # noqa: E402
 from backend.core.config import get_config  # noqa: E402
 from backend.core.db import get_engine  # noqa: E402
 from backend.data.store import PriceStore  # noqa: E402
+from backend.strategies.runner import scan_universe  # noqa: E402
+from backend.strategies.s16_darvas_box import DarvasBox  # noqa: E402
 
 TEMPLATE = ROOT / "scripts" / "site_template.html"
 OUT = ROOT / "docs" / "index.html"
@@ -33,6 +35,18 @@ def r(x, nd=2):
     if x is None or (isinstance(x, float) and (math.isnan(x) or math.isinf(x))):
         return None
     return round(float(x), nd)
+
+
+def darvas_payload(store: PriceStore, cfg) -> dict:
+    strat = DarvasBox(cfg.strategies.get("darvas_box"))
+    results = scan_universe(store, cfg, [strat], universe="nifty500")
+    signals = [r.to_dict() for r in results]
+    return {
+        "date": signals[0]["date"] if signals else None,
+        "rules": strat.rules,
+        "sizing": cfg.sizing.model_dump(),
+        "signals": signals,
+    }
 
 
 def main() -> None:
@@ -135,6 +149,7 @@ def main() -> None:
             "missing": missing,
         },
         "anomalies": anomalies,
+        "darvas": darvas_payload(store, cfg),
     }
     html = TEMPLATE.read_text(encoding="utf-8").replace(
         "/*__DATA__*/null", json.dumps(payload, separators=(",", ":"), default=str)

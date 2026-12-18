@@ -65,6 +65,10 @@
   .hint { color: var(--muted); font-size: 12px; margin-top: 8px; }
   footer { position: fixed; bottom: 0; left: 0; right: 0; background: var(--card); border-top: 1px solid var(--line);
            padding: 9px 14px; font-size: 12px; text-align: center; color: var(--muted); z-index: 10; }
+  tr.drow { cursor: pointer; }
+  td.why-cell { padding: 0; position: static; background: var(--bg); }
+  td.why-cell > div { position: sticky; left: 0; white-space: normal; font-size: 13px; padding: 8px 10px;
+                      width: min(calc(100vw - 50px), 900px); }
   .two { display: grid; gap: 14px; grid-template-columns: 1fr; }
   @media (min-width: 900px) { .two { grid-template-columns: 1fr 1fr; } }
 </style>
@@ -109,6 +113,26 @@
     </div>
   </section>
 
+  <section class="card" id="darvas">
+    <h2>Darvas Box setups <span class="pill bull" style="background:none;border:1px solid var(--line);color:var(--muted)">strategy 16 · trend</span></h2>
+    <div class="banner" style="margin-bottom:12px">
+      <b>Not backtested yet, so there is no win rate or expectancy.</b> These are stocks whose
+      Darvas box is formed and intact as of the last close. A setup is not a recommendation.
+      Backtest stats arrive in step 5.
+    </div>
+    <details style="margin-bottom:12px"><summary style="cursor:pointer;font-weight:600">Rules</summary>
+      <ul id="darvasRules" style="margin:8px 0 0;padding-left:20px;font-size:14px"></ul></details>
+    <div class="tablewrap"><table id="dtbl"><thead><tr></tr></thead><tbody></tbody></table></div>
+    <div class="hint" id="dcount"></div>
+    <div class="hint">
+      <b>Trigger</b>: buy-stop for the next session (re-issued daily while the box holds).
+      <b>To trigger</b>: how far the close is below it. <b>Dry-up</b>: average volume inside the
+      box ÷ 50-day average (below 1 = quieter, as Darvas preferred). <b>Qty / Capital / Risk</b>:
+      for ₹<span id="dcap"></span> capital at <span id="drisk"></span>% risk per trade, capped at
+      <span id="dmax"></span>% of capital per position.
+    </div>
+  </section>
+
   <div class="two">
     <section class="card">
       <h2>Sector breadth: % of stocks above their 200-day average</h2>
@@ -135,8 +159,8 @@
     <ul class="steps">
       <li class="done">1. Plan and folder structure</li>
       <li class="done">2. Data layer, indicators and tests</li>
-      <li class="now">3. Strategy 1 end to end: scan → backtest → API → UI</li>
-      <li>4. Remaining 14 strategies with tests</li>
+      <li class="now">3. Strategy 1 end to end: scan → backtest → API → UI (framework done; Darvas Box scanner live above)</li>
+      <li>4. Remaining strategies with tests (Darvas Box, #16, done early)</li>
       <li>5. Backtest reports, walk-forward, regime breakdown</li>
       <li>6. Historical hit rate per signal</li>
       <li>7. AI commentary layer</li>
@@ -239,6 +263,57 @@ function render() {
   $("#count").textContent = `${rows.length} of ${D.rows.length} stocks shown`;
 }
 render();
+
+// ---- darvas
+(function () {
+  const DV = D.darvas;
+  $("#darvasRules").innerHTML = DV.rules.map((r) => `<li>${esc(r)}</li>`).join("");
+  $("#dcap").textContent = DV.sizing.capital.toLocaleString("en-IN");
+  $("#drisk").textContent = DV.sizing.risk_pct; $("#dmax").textContent = DV.sizing.max_position_pct;
+  const cols = [
+    ["s", "Symbol", "l"], ["e", "Trigger"], ["st", "Stop"], ["t1", "T1 (2R)"], ["t2", "T2 (3R)"],
+    ["pt", "To trigger"], ["q", "Qty"], ["risk", "Risk ₹"], ["c", "Close"], ["box", "Box", "l"],
+    ["dep", "Depth"], ["bars", "Bars"], ["dry", "Dry-up"], ["hi", "From 52W hi"], ["cap", "Capital ₹"],
+    ["sec", "Sector", "l"],
+  ];
+  let key = "pt", dir = 1;
+  const head = $("#dtbl thead tr");
+  head.innerHTML = cols.map(([k, l, a]) => `<th data-k="${k}" class="${a || ""}">${l}</th>`).join("");
+  head.addEventListener("click", (e) => {
+    const k = e.target.closest("th")?.dataset.k; if (!k || k === "box") return;
+    dir = k === key ? -dir : 1; key = k; draw();
+  });
+  const val = (r, k) => ({ s: r.ticker, sec: r.sector, c: r.close, e: r.entry_trigger, pt: r.features.pct_to_trigger,
+    st: r.stop, t1: r.target1, t2: r.target2, dep: r.features.box_depth_pct, bars: r.features.box_bars,
+    dry: r.features.volume_dryup, hi: r.features.pct_from_52w_high, q: r.sizing.qty,
+    cap: r.sizing.capital_required, risk: r.sizing.risk_amount })[k];
+  function draw() {
+    const rows = [...DV.signals].sort((a, b) => {
+      const x = val(a, key), y = val(b, key);
+      if (x == null) return 1; if (y == null) return -1;
+      return (typeof x === "string" ? x.localeCompare(y) : x - y) * dir;
+    });
+    head.querySelectorAll("th").forEach((th) => th.classList.toggle("sorted", th.dataset.k === key));
+    $("#dtbl tbody").innerHTML = rows.map((r) => {
+      const f = r.features, z = r.sizing;
+      return `<tr class="drow" data-t="${esc(r.ticker)}"><td class="l"><b>${esc(r.ticker)}</b> <span class="sub">▸</span><span class="nm">${esc(r.name)}</span></td>
+        <td><b>${fmt(r.entry_trigger)}</b></td><td class="down">${fmt(r.stop)}</td><td class="up">${fmt(r.target1)}</td>
+        <td class="up">${fmt(r.target2)}</td><td>${fmt(f.pct_to_trigger, 1)}%</td><td>${z.qty}${z.capped ? "*" : ""}</td>
+        <td>${fmt(z.risk_amount, 0)}</td><td>${fmt(r.close)}</td>
+        <td class="l">${fmt(f.box_bottom)}–${fmt(f.box_top)}<span class="nm">since ${f.box_top_date}</span></td>
+        <td>${fmt(f.box_depth_pct, 1)}%</td><td>${f.box_bars}</td><td>${f.volume_dryup == null ? "–" : fmt(f.volume_dryup) + "×"}</td>
+        <td>${fmt(f.pct_from_52w_high, 1)}%</td><td>${fmt(z.capital_required, 0)}</td><td class="l">${esc(r.sector)}</td></tr>
+        <tr class="why" hidden><td class="l why-cell" colspan="16"><div>${esc(r.rationale)}<br><span class="sub">${esc(r.exit_rule)}</span></div></td></tr>`;
+    }).join("") || `<tr><td class="l" colspan="16">No Darvas setups as of this close.</td></tr>`;
+    $("#dcount").textContent = `${DV.signals.length} setups as of ${DV.date} close. Tap a row to see the reasoning and exit plan; * = quantity reduced by the position cap.`;
+  }
+  $("#dtbl tbody").addEventListener("click", (e) => {
+    const tr = e.target.closest("tr.drow"); if (!tr) return;
+    const why = tr.nextElementSibling; why.hidden = !why.hidden;
+    tr.querySelector(".sub").textContent = why.hidden ? "▸" : "▾";
+  });
+  draw();
+})();
 
 // ---- breadth
 $("#breadthAll").textContent = `Nifty 500 overall: ${D.breadth_all}% of stocks above their 200-day average`;

@@ -42,4 +42,20 @@ llm:
   enabled: true                 # only active when ANTHROPIC_API_KEY is set
   model: null                   # set in step 7
 
-strategies: {}                  # per-strategy param overrides (filled in from step 3)
+# Per-strategy parameter overrides. Any key left out uses the strategy's default.
+# Add `enabled: false` to switch a strategy off.
+strategies:
+  darvas_box:                   # 16. Darvas Box breakout (trend)
+    box_window: 60              # bars searched for the box top
+    confirm_days: 3             # days the top and the bottom must each hold
+    near_high_pct: 3.0          # box top within this % of the 52-week high
+    min_depth_pct: 3.0
+    max_depth_pct: 15.0
+    entry_buffer_pct: 0.1       # buy-stop this % above the box top
+    stop_buffer_pct: 0.1        # stop this % below the box bottom
+    require_above_200dma: true
+    max_volume_dryup: null      # e.g. 1.0 to require quieter volume inside the box
+    stop_mode: box_bottom       # or tighter_atr: max(box stop, entry - atr_mult x ATR14)
+    atr_mult: 1.5
+    target1_r: 2.0
+    target2_r: 3.0

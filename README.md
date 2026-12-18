@@ -38,6 +38,23 @@ or `--symbols RELIANCE,TCS`. Edit `data/universes/watchlist.csv` for a custom li
 - A symbol with no new bar for 21 days is marked inactive (delisted or suspended). Its
   history is kept, and it is reactivated if data reappears.
 
+## Strategies so far
+
+Strategies live in `backend/strategies/`, one file each, and are discovered automatically.
+Parameters are in `config.yaml` under `strategies:`.
+
+| # | Key | Category | Status |
+|---|-----|----------|--------|
+| 16 | `darvas_box` | trend | scanner + tests; backtest in step 5 |
+
+```bash
+python -m backend.strategies.runner                         # all strategies, Nifty 500
+python -m backend.strategies.runner --strategy darvas_box --universe nifty50
+```
+
+Each setup comes with entry trigger, stop, targets and position size (capital and risk %
+from `config.yaml` → `sizing`).
+
 ## Static snapshot (GitHub Pages)
 
 `docs/index.html` is a read-only snapshot of the data layer (market regime, Nifty 500

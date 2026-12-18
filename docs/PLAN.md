@@ -35,7 +35,7 @@ techgig_h2/
 │   │   ├── registry.py       # auto-discovers every module in this folder
 │   │   ├── filters.py        # global filters: min price, min turnover, market filter
 │   │   ├── exits.py          # shared exit plans: trend (2R/3R/20EMA trail), MR (rule+time+disaster)
-│   │   ├── s01_trend_pullback.py … s15_gap_down_reclaim.py   # one file per strategy
+│   │   ├── s01_trend_pullback.py … s16_darvas_box.py   # one file per strategy
 │   ├── sizing.py             # qty, capital needed, risk ₹, risk %, R:R, 20% cap
 │   ├── backtest/
 │   │   ├── engine.py         # event-driven daily loop, per-trade state machine
@@ -101,6 +101,7 @@ class Strategy(ABC):
 | "Tighter of swing low or 1.5×ATR" | The higher of the two stop levels. Swing low = lowest low of the last 10 bars (configurable). |
 | 20 EMA trail (2nd half) | Exit at the next open after a close below the 20 EMA. |
 | #13 "liquid large caps" | Nifty 100 members, or 20-day turnover ≥ ₹50 Cr (configurable). |
+| #16 Darvas Box | Added on request. Top = highest high of the last 60 bars, held 3 days; bottom = lowest low after it, held 3 days. Top within 3% of the 52-week high, close > 200 DMA, depth 3–15%. Buy-stop 0.1% above the top, re-issued daily while the box is intact; stop 0.1% below the bottom (Darvas's own stop; `tighter_atr` mode applies the 1.5×ATR rule instead). 50% off at 2R, rest trails each new box bottom or exits at 3R. |
 | #5 RSI(2) | Listed as trend but has its own exit (close > 5 DMA). It overrides the trend exit plan, with the disaster stop kept. |
 
 ## 4. Position sizing
