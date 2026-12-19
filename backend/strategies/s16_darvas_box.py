@@ -23,6 +23,7 @@ from backend.strategies.base import ExitPlan, ScanContext, Signal, Strategy
 
 
 class DarvasBox(Strategy):
+    number = 16
     key = "darvas_box"
     name = "Darvas Box breakout"
     category = "trend"

@@ -74,6 +74,10 @@ class ScanContext:
     bench_close: pd.Series | None = None  # Nifty 50 closes up to T
     sector: str | None = None
     anomaly_dates: tuple[pd.Timestamp, ...] = ()
+    universes: tuple[str, ...] = ()  # index memberships, e.g. ("nifty100", "nifty500")
+    # cross-sectional percentile (0-100) of return vs Nifty over 63 / 126 days, as of T
+    rs_rank_3m: float | None = None
+    rs_rank_6m: float | None = None
 
     @property
     def market_above_200dma(self) -> bool | None:
@@ -86,6 +90,7 @@ class ScanContext:
 class Strategy(ABC):
     """Base class. Subclasses set the class attributes and implement `scan`."""
 
+    number: ClassVar[int]  # display order, matching the numbering in docs/PLAN.md
     key: ClassVar[str]  # stable id used in config.yaml and URLs, e.g. "darvas_box"
     name: ClassVar[str]
     category: ClassVar[Category]
@@ -110,7 +115,7 @@ class Strategy(ABC):
 
     def info(self) -> dict[str, Any]:
         return {
-            "key": self.key, "name": self.name, "category": self.category,
+            "number": self.number, "key": self.key, "name": self.name, "category": self.category,
             "description": self.description, "rules": self.rules, "params": self.params,
             "exit_plan": asdict(self.exit_plan()),
         }

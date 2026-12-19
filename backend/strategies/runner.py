@@ -13,10 +13,12 @@ from dataclasses import dataclass
 
 import pandas as pd
 
+from backend import indicators as ind
 from backend.core.config import AppConfig, get_config
 from backend.data.store import PriceStore
 from backend.sizing import size_position
 from backend.strategies.base import ScanContext, Signal, Strategy
+from backend.strategies.common import frame
 from backend.strategies.filters import passes_global_filters, window_has_anomaly
 from backend.strategies.registry import load_strategies
 
@@ -55,20 +57,27 @@ def scan_universe(
 
     # only symbols with a bar on the latest session are scanned
     last_session = bench.index[-1] if len(bench) else None
-    data = store.load_many(symbols, end=as_of)
+    data = {
+        s: d for s, d in store.load_many(symbols, end=as_of).items()
+        if last_session is not None and d.index[-1] == last_session
+    }
+    rank3, rank6 = rs_ranks(data, bench)
     results: list[ScanResult] = []
     for sym, df in data.items():
-        if last_session is None or df.index[-1] != last_session:
-            continue
+        universes = info.loc[sym, "universes"] if sym in info.index else ""
         ctx = ScanContext(
             symbol=sym,
             bench_close=bench,
             sector=info.loc[sym, "industry"] if sym in info.index else None,
             anomaly_dates=by_sym.get(sym, ()),
+            universes=tuple((universes or "").split(",")),
+            rs_rank_3m=_num(rank3.get(sym)),
+            rs_rank_6m=_num(rank6.get(sym)),
         )
         ok, _ = passes_global_filters(df, ctx, cfg.filters)
         if not ok:
             continue
+        df = frame(df)  # shared indicator columns, computed once per stock
         for strat in strategies:
             if len(df) < strat.min_bars or window_has_anomaly(df, ctx, strat.lookback_bars):
                 continue
@@ -92,6 +101,23 @@ def scan_universe(
     return results
 
 
+def rs_ranks(data: dict[str, pd.DataFrame], bench: pd.Series) -> tuple[pd.Series, pd.Series]:
+    """Percentile rank (0-100) of each stock's 63/126-day return vs the benchmark, as of the
+    last bar of each frame (all frames end on the same session)."""
+    rs3, rs6 = {}, {}
+    for sym, df in data.items():
+        c = df["close"].iloc[-130:]
+        b = bench.loc[: df.index[-1]]
+        rs3[sym] = ind.relative_strength(c, b, 63).iloc[-1]
+        rs6[sym] = ind.relative_strength(c, b, 126).iloc[-1]
+    return (ind.percentile_rank(pd.Series(rs3, dtype=float).dropna()).round(0),
+            ind.percentile_rank(pd.Series(rs6, dtype=float).dropna()).round(0))
+
+
+def _num(v) -> float | None:
+    return None if v is None or pd.isna(v) else float(v)
+
+
 def main(argv: list[str] | None = None) -> int:
     from backend.core.db import get_engine
     from backend.core.logging import setup_logging
@@ -109,10 +135,11 @@ def main(argv: list[str] | None = None) -> int:
             print(f"unknown strategy {args.strategy!r}")
             return 2
     res = scan_universe(PriceStore(get_engine()), cfg, strats, args.universe)
-    for r in sorted(res, key=lambda r: r.signal.features.get("pct_to_trigger", 0)):
+    for r in sorted(res, key=lambda r: (r.signal.strategy, r.signal.ticker)):
         s, z = r.signal, r.sizing
-        print(f"{s.date} {s.strategy:12} {s.ticker:12} close {r.close:>9.2f}  "
-              f"entry {s.entry_trigger:>9.2f}  stop {s.stop:>9.2f}  T1 {s.target1:>9.2f}  "
+        print(f"{s.date} {s.strategy:18} {s.ticker:12} close {r.close:>9.2f}  "
+              f"entry {s.entry_trigger:>9.2f}  stop {s.stop:>9.2f}  "
+              f"T1 {s.target1 if s.target1 is not None else float('nan'):>9.2f}  "
               f"qty {z['qty']:>5}  risk ₹{z['risk_amount']:>8.0f}")
     print(f"{len(res)} signals")
     return 0

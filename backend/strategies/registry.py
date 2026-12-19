@@ -10,7 +10,7 @@ from typing import Any
 import backend.strategies as pkg
 from backend.strategies.base import Strategy
 
-_SKIP = {"base", "registry", "filters", "runner"}
+_SKIP = {"base", "registry", "filters", "runner", "common"}
 
 
 def strategy_classes() -> dict[str, type[Strategy]]:
@@ -24,7 +24,7 @@ def strategy_classes() -> dict[str, type[Strategy]]:
                 if obj.key in found and found[obj.key] is not obj:
                     raise ValueError(f"duplicate strategy key {obj.key!r}")
                 found[obj.key] = obj
-    return dict(sorted(found.items()))
+    return dict(sorted(found.items(), key=lambda kv: kv[1].number))
 
 
 def load_strategies(overrides: dict[str, dict[str, Any]] | None = None) -> list[Strategy]:

@@ -30,17 +30,22 @@ def test_no_lookahead_and_sane_levels(key):
     strat = strategy_classes()[key]()
     base = random_walk(500, seed=3, drift=0.0012, vol=0.012)
     rng = np.random.default_rng(1)
-    for t in range(strat.min_bars, len(base) - 1, 7):
+    bench = pd.Series(np.linspace(100, 150, len(base)), index=base.index)
+    for t in range(strat.min_bars, len(base) - 1, 3):
         future = base.iloc[t + 1 :].copy()
         future[["open", "high", "low", "close"]] *= rng.uniform(0.5, 1.5)
         alt = pd.concat([base.iloc[: t + 1], future])
-        s1 = strat.scan(base.iloc[: t + 1], ScanContext("X"))
-        s2 = strat.scan(alt.iloc[: t + 1], ScanContext("X"))
+        ctx = ScanContext("X", bench_close=bench.iloc[: t + 1], universes=("nifty100",),
+                          rs_rank_3m=90, rs_rank_6m=90)
+        s1 = strat.scan(base.iloc[: t + 1], ctx)
+        s2 = strat.scan(alt.iloc[: t + 1], ctx)
         assert (s1 is None) == (s2 is None)
         if s1:
             assert s1.to_dict() == s2.to_dict()
             assert s1.date == base.index[t].date()
-            assert 0 < s1.stop < s1.entry_trigger < s1.target1 < s1.target2
+            assert 0 < s1.stop < s1.entry_trigger
+            targets = [x for x in (s1.target1, s1.target2) if x is not None]
+            assert targets == sorted(targets) and all(x > s1.entry_trigger for x in targets)
 
 
 # ------------------------------------------------------------------- sizing
@@ -90,7 +95,10 @@ def test_scan_universe_end_to_end(store):
                            "name": "Boxy Ltd"}])
     store.upsert_prices("BOXY", df)
     store.upsert_prices("^NSEI", ohlcv_from_closes(np.linspace(100, 130, len(df))))
-    res = scan_universe(store, AppConfig(), universe="nifty500")
+    from backend.strategies.s16_darvas_box import DarvasBox
+
+    darvas = [DarvasBox()]
+    res = scan_universe(store, AppConfig(), darvas, universe="nifty500")
     assert [r.signal.ticker for r in res] == ["BOXY"]
     r = res[0]
     assert r.sector == "IT" and r.sizing["qty"] > 0 and r.signal.features["market_regime"] == "bull"
@@ -100,4 +108,4 @@ def test_scan_universe_end_to_end(store):
     from backend.data.cleaning import CleanReport
     rep = CleanReport(jumps=[(df.index[-30], -0.6)])
     store.record_anomalies("BOXY", rep, replace=True)
-    assert scan_universe(store, AppConfig(), universe="nifty500") == []
+    assert scan_universe(store, AppConfig(), darvas, universe="nifty500") == []

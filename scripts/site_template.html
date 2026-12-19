@@ -66,6 +66,21 @@
   footer { position: fixed; bottom: 0; left: 0; right: 0; background: var(--card); border-top: 1px solid var(--line);
            padding: 9px 14px; font-size: 12px; text-align: center; color: var(--muted); z-index: 10; }
   tr.drow { cursor: pointer; }
+  .chips { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 10px; }
+  .chip { font: inherit; font-size: 13px; padding: 5px 10px; border-radius: 99px; border: 1px solid var(--line);
+          background: var(--card); color: var(--ink); cursor: pointer; }
+  .chip b { margin-left: 4px; color: var(--accent); }
+  @media (max-width: 600px) { .chips { flex-wrap: nowrap; overflow-x: auto; padding-bottom: 4px; }
+                              .chip { white-space: nowrap; flex: 0 0 auto; } }
+  .chip.on { background: var(--accent); color: #fff; border-color: var(--accent); }
+  .chip.on b { color: #fff; }
+  .chip.zero { opacity: .55; }
+  .tag { display: inline-block; min-width: 22px; text-align: center; border-radius: 6px; font-size: 11px; font-weight: 700;
+         padding: 1px 5px; }
+  .tag.trend { background: color-mix(in srgb, var(--accent) 15%, transparent); color: var(--accent); }
+  .tag.mean_reversion { background: color-mix(in srgb, var(--up) 15%, transparent); color: var(--up); }
+  .feats { display: flex; flex-wrap: wrap; gap: 4px 12px; margin: 6px 0; color: var(--muted); font-size: 12px; }
+  .why-cell details { margin-top: 4px; } .why-cell ul { margin: 4px 0; padding-left: 18px; }
   td.why-cell { padding: 0; position: static; background: var(--bg); }
   td.why-cell > div { position: sticky; left: 0; white-space: normal; font-size: 13px; padding: 8px 10px;
                       width: min(calc(100vw - 50px), 900px); }
@@ -113,23 +128,28 @@
     </div>
   </section>
 
-  <section class="card" id="darvas">
-    <h2>Darvas Box setups <span class="pill bull" style="background:none;border:1px solid var(--line);color:var(--muted)">strategy 16 · trend</span></h2>
+  <section class="card" id="setups">
+    <h2>Today's setups: all strategies</h2>
     <div class="banner" style="margin-bottom:12px">
-      <b>Not backtested yet, so there is no win rate or expectancy.</b> These are stocks whose
-      Darvas box is formed and intact as of the last close. A setup is not a recommendation.
+      <b>Not backtested yet, so there are no win rates or expectancy figures.</b> Each row is a stock
+      that meets a strategy's rules as of the last close. A setup is not a recommendation.
       Backtest stats arrive in step 5.
     </div>
-    <details style="margin-bottom:12px"><summary style="cursor:pointer;font-weight:600">Rules</summary>
-      <ul id="darvasRules" style="margin:8px 0 0;padding-left:20px;font-size:14px"></ul></details>
-    <div class="tablewrap"><table id="dtbl"><thead><tr></tr></thead><tbody></tbody></table></div>
-    <div class="hint" id="dcount"></div>
+    <div class="chips" id="chips"></div>
+    <div class="controls">
+      <select id="cat"><option value="">Trend + mean reversion</option>
+        <option value="trend">Trend / breakout</option><option value="mean_reversion">Mean reversion</option></select>
+      <input type="search" id="sq" placeholder="Search symbol">
+    </div>
+    <div class="tablewrap"><table id="stbl"><thead><tr></tr></thead><tbody></tbody></table></div>
+    <div class="hint" id="scount"></div>
     <div class="hint">
-      <b>Trigger</b>: buy-stop for the next session (re-issued daily while the box holds).
-      <b>To trigger</b>: how far the close is below it. <b>Dry-up</b>: average volume inside the
-      box ÷ 50-day average (below 1 = quieter, as Darvas preferred). <b>Qty / Capital / Risk</b>:
-      for ₹<span id="dcap"></span> capital at <span id="drisk"></span>% risk per trade, capped at
-      <span id="dmax"></span>% of capital per position.
+      <b>Entry</b>: <i>stop</i> = buy-stop order for the next session only; <i>open</i> = buy at the next
+      open (price shown is today's close for reference); <i>close</i> = buy at today's close.
+      <b>R:R</b> = reward to T1 ÷ risk to the stop. Mean-reversion exits are rule-based (e.g. first close above the
+      5-day average); where shown, T1 is today's estimate of that exit level and the stop is a 3× ATR disaster stop.
+      <b>Qty / Risk</b>: for ₹<span id="scap"></span> capital at <span id="srisk"></span>% risk per trade, capped
+      at <span id="smax"></span>% of capital per position. Tap a row for the reasoning and the strategy's rules.
     </div>
   </section>
 
@@ -159,8 +179,8 @@
     <ul class="steps">
       <li class="done">1. Plan and folder structure</li>
       <li class="done">2. Data layer, indicators and tests</li>
-      <li class="now">3. Strategy 1 end to end: scan → backtest → API → UI (framework done; Darvas Box scanner live above)</li>
-      <li>4. Remaining strategies with tests (Darvas Box, #16, done early)</li>
+      <li class="now">3. Strategy 1 end to end: scan → backtest → API → UI (framework done; scanners live above)</li>
+      <li class="done">4. All 16 strategy scanners with tests (backtests pending)</li>
       <li>5. Backtest reports, walk-forward, regime breakdown</li>
       <li>6. Historical hit rate per signal</li>
       <li>7. AI commentary layer</li>
@@ -264,55 +284,77 @@ function render() {
 }
 render();
 
-// ---- darvas
+// ---- setups
 (function () {
-  const DV = D.darvas;
-  $("#darvasRules").innerHTML = DV.rules.map((r) => `<li>${esc(r)}</li>`).join("");
-  $("#dcap").textContent = DV.sizing.capital.toLocaleString("en-IN");
-  $("#drisk").textContent = DV.sizing.risk_pct; $("#dmax").textContent = DV.sizing.max_position_pct;
+  const SU = D.setups, info = Object.fromEntries(SU.strategies.map((x) => [x.key, x]));
+  $("#scap").textContent = SU.sizing.capital.toLocaleString("en-IN");
+  $("#srisk").textContent = SU.sizing.risk_pct; $("#smax").textContent = SU.sizing.max_position_pct;
+  const counts = {}; SU.signals.forEach((r) => counts[r.strategy] = (counts[r.strategy] || 0) + 1);
+  let only = "";
+  function chips() {
+    const cat = $("#cat").value;
+    $("#chips").innerHTML = `<button class="chip ${only ? "" : "on"}" data-k="">All <b>${SU.signals.length}</b></button>` +
+      SU.strategies.filter((x) => !cat || x.category === cat).map((x) =>
+        `<button class="chip ${only === x.key ? "on" : ""} ${counts[x.key] ? "" : "zero"}" data-k="${x.key}">
+          ${x.number}. ${esc(x.name)} <b>${counts[x.key] || 0}</b></button>`).join("");
+  }
+  $("#chips").addEventListener("click", (e) => {
+    const b = e.target.closest(".chip"); if (!b) return; only = b.dataset.k; chips(); draw();
+  });
   const cols = [
-    ["s", "Symbol", "l"], ["e", "Trigger"], ["st", "Stop"], ["t1", "T1 (2R)"], ["t2", "T2 (3R)"],
-    ["pt", "To trigger"], ["q", "Qty"], ["risk", "Risk ₹"], ["c", "Close"], ["box", "Box", "l"],
-    ["dep", "Depth"], ["bars", "Bars"], ["dry", "Dry-up"], ["hi", "From 52W hi"], ["cap", "Capital ₹"],
-    ["sec", "Sector", "l"],
+    ["s", "Symbol", "l"], ["e", "Entry"], ["st", "Stop"], ["t1", "T1"], ["t2", "T2"], ["rr", "R:R"],
+    ["q", "Qty"], ["risk", "Risk ₹"], ["n", "Strategy", "l"], ["c", "Close"], ["sec", "Sector", "l"],
   ];
-  let key = "pt", dir = 1;
-  const head = $("#dtbl thead tr");
+  let key = "n", dir = 1;
+  const head = $("#stbl thead tr");
   head.innerHTML = cols.map(([k, l, a]) => `<th data-k="${k}" class="${a || ""}">${l}</th>`).join("");
   head.addEventListener("click", (e) => {
-    const k = e.target.closest("th")?.dataset.k; if (!k || k === "box") return;
-    dir = k === key ? -dir : 1; key = k; draw();
+    const k = e.target.closest("th")?.dataset.k; if (!k) return;
+    dir = k === key ? -dir : (["n", "s", "sec"].includes(k) ? 1 : -1); key = k; draw();
   });
-  const val = (r, k) => ({ s: r.ticker, sec: r.sector, c: r.close, e: r.entry_trigger, pt: r.features.pct_to_trigger,
-    st: r.stop, t1: r.target1, t2: r.target2, dep: r.features.box_depth_pct, bars: r.features.box_bars,
-    dry: r.features.volume_dryup, hi: r.features.pct_from_52w_high, q: r.sizing.qty,
-    cap: r.sizing.capital_required, risk: r.sizing.risk_amount })[k];
+  const val = (r, k) => ({ n: info[r.strategy].number * 1e4 + 0, s: r.ticker, e: r.entry_trigger, st: r.stop,
+    t1: r.target1, t2: r.target2, rr: r.sizing.rr_target1, q: r.sizing.qty, risk: r.sizing.risk_amount,
+    c: r.close, sec: r.sector })[k];
+  const featLabel = (k) => k.replace(/_/g, " ");
   function draw() {
-    const rows = [...DV.signals].sort((a, b) => {
-      const x = val(a, key), y = val(b, key);
+    const cat = $("#cat").value, q = $("#sq").value.trim().toLowerCase();
+    const rows = SU.signals.filter((r) => (!only || r.strategy === only) && (!cat || r.category === cat) &&
+      (!q || r.ticker.toLowerCase().includes(q) || (r.name || "").toLowerCase().includes(q)));
+    rows.sort((a, b) => {
+      let x = val(a, key), y = val(b, key);
+      if (key === "n" && x === y) { x = a.ticker; y = b.ticker; }
       if (x == null) return 1; if (y == null) return -1;
       return (typeof x === "string" ? x.localeCompare(y) : x - y) * dir;
     });
     head.querySelectorAll("th").forEach((th) => th.classList.toggle("sorted", th.dataset.k === key));
-    $("#dtbl tbody").innerHTML = rows.map((r) => {
-      const f = r.features, z = r.sizing;
-      return `<tr class="drow" data-t="${esc(r.ticker)}"><td class="l"><b>${esc(r.ticker)}</b> <span class="sub">▸</span><span class="nm">${esc(r.name)}</span></td>
-        <td><b>${fmt(r.entry_trigger)}</b></td><td class="down">${fmt(r.stop)}</td><td class="up">${fmt(r.target1)}</td>
-        <td class="up">${fmt(r.target2)}</td><td>${fmt(f.pct_to_trigger, 1)}%</td><td>${z.qty}${z.capped ? "*" : ""}</td>
-        <td>${fmt(z.risk_amount, 0)}</td><td>${fmt(r.close)}</td>
-        <td class="l">${fmt(f.box_bottom)}–${fmt(f.box_top)}<span class="nm">since ${f.box_top_date}</span></td>
-        <td>${fmt(f.box_depth_pct, 1)}%</td><td>${f.box_bars}</td><td>${f.volume_dryup == null ? "–" : fmt(f.volume_dryup) + "×"}</td>
-        <td>${fmt(f.pct_from_52w_high, 1)}%</td><td>${fmt(z.capital_required, 0)}</td><td class="l">${esc(r.sector)}</td></tr>
-        <tr class="why" hidden><td class="l why-cell" colspan="16"><div>${esc(r.rationale)}<br><span class="sub">${esc(r.exit_rule)}</span></div></td></tr>`;
-    }).join("") || `<tr><td class="l" colspan="16">No Darvas setups as of this close.</td></tr>`;
-    $("#dcount").textContent = `${DV.signals.length} setups as of ${DV.date} close. Tap a row to see the reasoning and exit plan; * = quantity reduced by the position cap.`;
+    $("#stbl tbody").innerHTML = rows.map((r) => {
+      const z = r.sizing, st = info[r.strategy];
+      const feats = Object.entries(r.features).filter(([, v]) => v !== null && v !== "")
+        .map(([k, v]) => `<span class="feat">${esc(featLabel(k))}: <b>${esc(typeof v === "boolean" ? (v ? "yes" : "no") : v)}</b></span>`).join("");
+      return `<tr class="drow"><td class="l"><span class="tag ${r.category}" title="${esc(st.name)}">${st.number}</span>
+        <b>${esc(r.ticker)}</b> <span class="sub arrow">▸</span><span class="nm">${esc(st.name)}</span></td>
+        <td><b>${fmt(r.entry_trigger)}</b><span class="nm">${r.entry_type}</span></td>
+        <td class="down">${fmt(r.stop)}</td><td class="up">${fmt(r.target1)}</td><td class="up">${fmt(r.target2)}</td>
+        <td>${z.rr_target1 == null ? "–" : fmt(z.rr_target1, 1)}</td><td>${z.qty}${z.capped ? "*" : ""}</td>
+        <td>${fmt(z.risk_amount, 0)}</td><td class="l">${esc(st.name)}</td><td>${fmt(r.close)}</td>
+        <td class="l">${esc(r.sector)}<span class="nm">${esc(r.name)}</span></td></tr>
+        <tr class="why" hidden><td class="l why-cell" colspan="11"><div>
+          <b>${esc(r.rationale)}</b><br>${esc(r.exit_rule)}
+          <div class="feats">${feats}</div>
+          <details><summary>${esc(st.name)} rules</summary><ul>${st.rules.map((x) => `<li>${esc(x)}</li>`).join("")}</ul></details>
+        </div></td></tr>`;
+    }).join("") || `<tr><td class="l" colspan="11">No setups match.</td></tr>`;
+    $("#scount").textContent = `${rows.length} of ${SU.signals.length} setups as of ${SU.date} close · * = quantity reduced by the position cap`;
   }
-  $("#dtbl tbody").addEventListener("click", (e) => {
+  $("#stbl tbody").addEventListener("click", (e) => {
+    if (e.target.closest("details")) return;
     const tr = e.target.closest("tr.drow"); if (!tr) return;
     const why = tr.nextElementSibling; why.hidden = !why.hidden;
-    tr.querySelector(".sub").textContent = why.hidden ? "▸" : "▾";
+    tr.querySelector(".arrow").textContent = why.hidden ? "▸" : "▾";
   });
-  draw();
+  $("#cat").addEventListener("input", () => { only = ""; chips(); draw(); });
+  $("#sq").addEventListener("input", draw);
+  chips(); draw();
 })();
 
 // ---- breadth

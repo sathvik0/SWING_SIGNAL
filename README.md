@@ -43,9 +43,20 @@ or `--symbols RELIANCE,TCS`. Edit `data/universes/watchlist.csv` for a custom li
 Strategies live in `backend/strategies/`, one file each, and are discovered automatically.
 Parameters are in `config.yaml` under `strategies:`.
 
-| # | Key | Category | Status |
-|---|-----|----------|--------|
-| 16 | `darvas_box` | trend | scanner + tests; backtest in step 5 |
+| # | Key | Category | # | Key | Category |
+|---|-----|----------|---|-----|----------|
+| 1 | `trend_pullback` | trend | 9 | `cumulative_rsi` | mean reversion |
+| 2 | `base_breakout` | trend | 10 | `double_sevens` | mean reversion |
+| 3 | `vcp` | trend | 11 | `three_lower_lows` | mean reversion |
+| 4 | `high_momentum` | trend | 12 | `bollinger_pctb` | mean reversion |
+| 5 | `rsi2_trend` | trend | 13 | `ibs` | mean reversion |
+| 6 | `bollinger_squeeze` | trend | 14 | `rsi2_volume` | mean reversion |
+| 7 | `inside_bar_nr7` | trend | 15 | `gap_down_reclaim` | mean reversion |
+| 8 | `macd_cross` | trend | 16 | `darvas_box` | trend |
+
+All 16 have scanners and tests; backtests come in step 5. Each test compares the
+strategy run day by day on truncated data with an independent vectorised version of its
+rule, so a rule that peeks at future bars or drifts from its description fails.
 
 ```bash
 python -m backend.strategies.runner                         # all strategies, Nifty 500
