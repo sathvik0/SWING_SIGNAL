@@ -64,3 +64,10 @@ strategies:
     atr_mult: 1.5
     target1_r: 2.0
     target2_r: 3.0
+  claude_strategy:              # 17. Claude_Strategy: leader pullback (mean reversion)
+    min_dist_200dma_pct: 15     # close at least this % above the 200 DMA
+    min_atr_pct: 3.0            # ATR(14) as % of price
+    min_rs6: 60                 # 6-month RS rank vs Nifty (0-100)
+    max_cum_rsi: 20             # RSI(2) today + yesterday below this
+    disaster_atr: 3.0
+    time_stop_days: 10

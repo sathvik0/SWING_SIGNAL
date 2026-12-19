@@ -130,6 +130,14 @@ and re-run weekly (or `python -m backend.backtest.report --force`).
 | 6 | `bollinger_squeeze` | trend | 14 | `rsi2_volume` | mean reversion |
 | 7 | `inside_bar_nr7` | trend | 15 | `gap_down_reclaim` | mean reversion |
 | 8 | `macd_cross` | trend | 16 | `darvas_box` | trend |
+|   |   |   | 17 | `claude_strategy` | mean reversion |
+
+**17. Claude_Strategy** (leader pullback) was designed from the backtests of 1–16: buy a
+sharp 2–3 day dip only in stocks already ≥ 15% above their 200 DMA, volatile (ATR ≥ 3%)
+and in the top 40% for relative strength, in a healthy market; exit on the first close
+above the 5 DMA. Highest profit factor and best return per unit of drawdown of all 17
+over the full period; its edge also shrank after 2023. Research record:
+[docs/CLAUDE_STRATEGY.md](docs/CLAUDE_STRATEGY.md).
 
 Parameters for each are in `config.yaml` under `strategies:` (add `enabled: false` to
 switch one off).

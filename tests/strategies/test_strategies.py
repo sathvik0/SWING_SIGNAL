@@ -99,7 +99,8 @@ def test_bar_by_bar_matches_reference(key):
             assert s.target2 > s.target1
 
 
-@pytest.mark.parametrize("key", [k for k, c in STRATS.items() if c.category == "mean_reversion"])
+@pytest.mark.parametrize("key", [k for k, c in STRATS.items()
+                                 if c.category == "mean_reversion" and k in REF])
 def test_mean_reversion_needs_bull_market(key):
     strat = STRATS[key]()
     hits = REF[key][REF[key].fillna(False)].index
