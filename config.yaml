@@ -1,0 +1,66 @@
+# Swing Scanner configuration. Every value here can be overridden in the
+# Settings page later (stored in the DB); this file supplies the defaults.
+
+data:
+  provider: yfinance            # yfinance | csv_local  (kite / upstox later)
+  history_years: 10             # first load
+  index_symbol: "^NSEI"         # Nifty 50, used for market regime + relative strength
+  universe: nifty500            # nifty50 | nifty100 | nifty200 | nifty500 | watchlist
+  universes_dir: data/universes
+  csv_dir: data/csv             # only for the csv_local provider
+  requests_per_second: 2.0      # rate limit towards the data source
+  batch_size: 50                # tickers per download request
+  max_retries: 4
+  incremental_overlap_days: 10  # re-fetch this many days to detect split/bonus revisions
+  resync_tolerance_pct: 0.5     # overlap mismatch above this => full history re-download
+  inactive_after_days: 21       # no new bar for this many calendar days => marked inactive
+
+filters:
+  min_price: 50                 # ₹
+  min_avg_turnover_cr: 5        # ₹ crore, 20-day average of close * volume
+  turnover_lookback: 20
+  market_filter: false          # require Nifty 50 > 200 DMA for ALL strategies
+                                # (mean reversion strategies always require it)
+
+sizing:
+  capital: 1000000              # ₹
+  risk_pct: 1.0                 # % of capital risked per trade
+  max_position_pct: 20          # cap position value at this % of capital
+
+backtest:
+  round_trip_cost_pct: 0.2
+  slippage_bps: 5               # per fill
+  max_concurrent_positions: 10
+  in_sample_pct: 70
+  oos_degradation_flag_pct: 50  # flag if OOS expectancy falls more than this vs IS
+
+schedule:
+  eod_time: "16:30"
+  timezone: Asia/Kolkata
+
+llm:
+  enabled: true                 # only active when ANTHROPIC_API_KEY is set
+  model: null                   # null = claude-opus-5-5
+
+ml:
+  enabled: true                 # phase 2 LightGBM probability model (needs pip install ".[ml]")
+  monte_carlo: true             # Monte Carlo on each strategy's backtest trades
+  monte_carlo_runs: 2000
+
+# Per-strategy parameter overrides. Any key left out uses the strategy's default.
+# Add `enabled: false` to switch a strategy off.
+strategies:
+  darvas_box:                   # 16. Darvas Box breakout (trend)
+    box_window: 60              # bars searched for the box top
+    confirm_days: 3             # days the top and the bottom must each hold
+    near_high_pct: 3.0          # box top within this % of the 52-week high
+    min_depth_pct: 3.0
+    max_depth_pct: 15.0
+    entry_buffer_pct: 0.1       # buy-stop this % above the box top
+    stop_buffer_pct: 0.1        # stop this % below the box bottom
+    require_above_200dma: true
+    max_volume_dryup: null      # e.g. 1.0 to require quieter volume inside the box
+    stop_mode: box_bottom       # or tighter_atr: max(box stop, entry - atr_mult x ATR14)
+    atr_mult: 1.5
+    target1_r: 2.0
+    target2_r: 3.0

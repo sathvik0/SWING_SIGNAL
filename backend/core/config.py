@@ -1,0 +1,117 @@
+"""Configuration: config.yaml (tunable defaults) + environment / .env (secrets, paths)."""
+
+from __future__ import annotations
+
+import os
+from functools import lru_cache
+from pathlib import Path
+from typing import Any
+
+import yaml
+from pydantic import BaseModel, ConfigDict, Field
+from pydantic_settings import BaseSettings, SettingsConfigDict
+
+ROOT_DIR = Path(__file__).resolve().parents[2]
+
+
+class DataConfig(BaseModel):
+    provider: str = "yfinance"
+    history_years: int = 10
+    index_symbol: str = "^NSEI"
+    universe: str = "nifty500"
+    universes_dir: str = "data/universes"
+    csv_dir: str = "data/csv"
+    requests_per_second: float = 2.0
+    batch_size: int = 50
+    max_retries: int = 4
+    incremental_overlap_days: int = 10
+    resync_tolerance_pct: float = 0.5
+    inactive_after_days: int = 21
+
+
+class FilterConfig(BaseModel):
+    min_price: float = 50.0
+    min_avg_turnover_cr: float = 5.0
+    turnover_lookback: int = 20
+    market_filter: bool = False
+
+
+class SizingConfig(BaseModel):
+    capital: float = 1_000_000
+    risk_pct: float = 1.0
+    max_position_pct: float = 20.0
+
+
+class BacktestConfig(BaseModel):
+    round_trip_cost_pct: float = 0.2
+    slippage_bps: float = 5.0
+    max_concurrent_positions: int = 10
+    in_sample_pct: float = 70.0
+    oos_degradation_flag_pct: float = 50.0
+
+
+class ScheduleConfig(BaseModel):
+    eod_time: str = "16:30"
+    timezone: str = "Asia/Kolkata"
+
+
+class LLMConfig(BaseModel):
+    enabled: bool = True
+    model: str | None = None
+
+
+class MLConfig(BaseModel):
+    enabled: bool = False  # phase 2 feature flag
+    monte_carlo: bool = True
+    monte_carlo_runs: int = 2000
+
+
+class AppConfig(BaseModel):
+    model_config = ConfigDict(extra="ignore")
+
+    data: DataConfig = Field(default_factory=DataConfig)
+    filters: FilterConfig = Field(default_factory=FilterConfig)
+    sizing: SizingConfig = Field(default_factory=SizingConfig)
+    backtest: BacktestConfig = Field(default_factory=BacktestConfig)
+    schedule: ScheduleConfig = Field(default_factory=ScheduleConfig)
+    llm: LLMConfig = Field(default_factory=LLMConfig)
+    ml: MLConfig = Field(default_factory=MLConfig)
+    strategies: dict[str, dict[str, Any]] = Field(default_factory=dict)
+
+    def path(self, relative: str) -> Path:
+        """Resolve a config path relative to the repo root."""
+        p = Path(relative)
+        return p if p.is_absolute() else ROOT_DIR / p
+
+
+class EnvSettings(BaseSettings):
+    model_config = SettingsConfigDict(env_file=ROOT_DIR / ".env", extra="ignore")
+
+    database_url: str = ""
+    log_level: str = "INFO"
+    swing_config: str = ""
+    anthropic_api_key: str = ""
+
+    @property
+    def resolved_database_url(self) -> str:
+        if self.database_url:
+            return self.database_url
+        return f"sqlite:///{ROOT_DIR / 'data' / 'swing.db'}"
+
+
+def load_config(path: str | os.PathLike[str] | None = None) -> AppConfig:
+    path = Path(path) if path else Path(get_env().swing_config or ROOT_DIR / "config.yaml")
+    raw: dict[str, Any] = {}
+    if path.exists():
+        raw = yaml.safe_load(path.read_text(encoding="utf-8")) or {}
+    return AppConfig.model_validate(raw)
+
+
+@lru_cache
+def get_env() -> EnvSettings:
+    return EnvSettings()
+
+
+@lru_cache
+def get_config() -> AppConfig:
+    return load_config()

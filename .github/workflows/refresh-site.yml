@@ -1,0 +1,111 @@
+# Daily refresh of the website (GitHub Pages): prices -> backtests (weekly) -> scan ->
+# hit rates -> top picks -> optional AI commentary -> static React site.
+#
+# Runs every weekday after the NSE close, on demand ("Run workflow" on the Actions tab),
+# and when the code or config changes on master.
+# Needs: Settings -> Pages -> Source = "GitHub Actions".
+# Optional: repository secret ANTHROPIC_API_KEY turns on the AI commentary.
+name: Refresh site
+
+on:
+  schedule:
+    - cron: "5 11 * * 1-5" # 16:35 IST, Mon-Fri (GitHub may start it a few minutes late)
+  workflow_dispatch:
+    inputs:
+      backtest:
+        description: "Backtests: auto (re-run weekly), force, or skip"
+        default: auto
+        type: choice
+        options: [auto, force, skip]
+  push:
+    branches: [master]
+    paths:
+      - "backend/**"
+      - "frontend/**"
+      - "scripts/**"
+      - "config.yaml"
+      - "data/universes/**"
+      - ".github/workflows/refresh-site.yml"
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: refresh-site
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+
+      - name: Install
+        run: |
+          pip install -e ".[dev,llm,ml]"
+          npm ci --prefix frontend --no-audit --no-fund
+
+      - name: Tests
+        run: pytest -q
+
+      # The price database (~120 MB) and the backtest results are kept in the Actions
+      # cache between runs: a normal run downloads only the last few days, and backtests
+      # re-run once a week (~10 minutes). With no cache (first run, or after 7 days
+      # unused) it reloads 10 years of history and re-runs every backtest.
+      - name: Restore data cache
+        uses: actions/cache/restore@v4
+        with:
+          path: |
+            data/swing.db*
+            data/backtests
+          key: swing-data-${{ github.run_id }}
+          restore-keys: swing-data-
+
+      - name: Refresh NSE index lists (keeps the committed files if NSE is unreachable)
+        run: python -m backend.data.cli refresh-universes || true
+
+      - name: Daily pipeline
+        env:
+          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+          BACKTEST: ${{ inputs.backtest || 'auto' }}
+        run: python -m backend.pipeline --backtest "$BACKTEST"
+
+      - name: Save data cache
+        if: success()
+        uses: actions/cache/save@v4
+        with:
+          path: |
+            data/swing.db*
+            data/backtests
+          key: swing-data-${{ github.run_id }}
+
+      - name: Build site
+        run: scripts/build_static_site.sh
+
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: site
+
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@v4
