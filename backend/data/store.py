@@ -45,6 +45,16 @@ class PriceStore:
                 n += 1
         return n
 
+    def clear_universes_except(self, keep: list[str]) -> int:
+        """Remove universe membership from equities not listed in `keep`."""
+        with self.engine.begin() as conn:
+            res = conn.execute(
+                update(Symbol)
+                .where(Symbol.kind == "equity", Symbol.symbol.not_in(keep), Symbol.universes != "")
+                .values(universes="")
+            )
+        return res.rowcount
+
     def ensure_symbol(self, symbol: str, kind: str | None = None) -> None:
         kind = kind or ("index" if symbol.startswith("^") else "equity")
         self.upsert_symbols([{"symbol": symbol, "kind": kind}])

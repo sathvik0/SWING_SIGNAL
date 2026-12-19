@@ -55,6 +55,19 @@ python -m backend.strategies.runner --strategy darvas_box --universe nifty50
 Each setup comes with entry trigger, stop, targets and position size (capital and risk %
 from `config.yaml` → `sizing`).
 
+## Website and automatic refresh
+
+The snapshot is published at https://sathvik0.github.io/techgig_h2/ and rebuilt by
+`.github/workflows/refresh-site.yml`:
+
+- every weekday at 16:35 IST (after the NSE close; GitHub may start it a few minutes late)
+- on demand: GitHub → Actions → "Refresh site" → Run workflow
+- whenever code or config changes on `master`
+
+One-time setup: the workflow must be on `master` (GitHub only runs schedules from the
+default branch), and Settings → Pages → Source must be **GitHub Actions**. GitHub pauses
+schedules in public repos after 60 days with no commits; re-enable them on the Actions tab.
+
 ## Static snapshot (GitHub Pages)
 
 `docs/index.html` is a read-only snapshot of the data layer (market regime, Nifty 500

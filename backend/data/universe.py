@@ -149,4 +149,7 @@ def sync_universes_to_db(store: PriceStore, universes_dir: Path) -> int:
         if m.isin:
             rec["isin"] = m.isin
         records.append(rec)
+    # stocks dropped from every universe file (index rebalance) lose their memberships;
+    # their price history is kept
+    store.clear_universes_except(list(meta))
     return store.upsert_symbols(records)

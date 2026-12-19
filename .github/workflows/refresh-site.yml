@@ -1,0 +1,86 @@
+# Rebuilds the GitHub Pages snapshot with fresh NSE data.
+#
+# Runs every weekday after the NSE close, on demand ("Run workflow" button on the
+# Actions tab), and whenever the code or config changes on master.
+# Needs: Settings -> Pages -> Source = "GitHub Actions".
+name: Refresh site
+
+on:
+  schedule:
+    - cron: "5 11 * * 1-5" # 16:35 IST, Mon-Fri (GitHub may start it a few minutes late)
+  workflow_dispatch:
+  push:
+    branches: [master]
+    paths:
+      - "backend/**"
+      - "scripts/**"
+      - "config.yaml"
+      - "data/universes/**"
+      - ".github/workflows/refresh-site.yml"
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: refresh-site
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+
+      - name: Install
+        run: pip install -e ".[dev]"
+
+      - name: Tests
+        run: pytest -q
+
+      # The ~120 MB price database is kept in the Actions cache between runs, so a
+      # normal run only downloads the last few days. With no cache (first run, or
+      # after 7 days unused) it reloads 10 years of history (~2 minutes).
+      - name: Restore price database
+        uses: actions/cache/restore@v4
+        with:
+          path: data/swing.db*
+          key: swing-db-${{ github.run_id }}
+          restore-keys: swing-db-
+
+      - name: Refresh NSE index lists (keeps the committed files if NSE is unreachable)
+        run: python -m backend.data.cli refresh-universes || true
+
+      - name: Update prices
+        run: python -m backend.data.cli update --universe nifty500
+
+      - name: Save price database
+        if: success()
+        uses: actions/cache/save@v4
+        with:
+          path: data/swing.db*
+          key: swing-db-${{ github.run_id }}
+
+      - name: Build page
+        run: python scripts/build_site.py
+
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: docs
+
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@v4

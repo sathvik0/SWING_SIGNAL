@@ -66,3 +66,15 @@ def test_upsert_symbols_partial_update_keeps_other_fields(store):
     store.upsert_symbols([{"symbol": "A", "universes": "nifty50"}])
     info = store.symbol_info(["A"])
     assert info.loc["A", "industry"] == "IT" and info.loc["A", "universes"] == "nifty50"
+
+
+def test_index_rebalance_removes_membership(store, tmp_path):
+    from backend.data.universe import sync_universes_to_db
+
+    (tmp_path / "nifty50.csv").write_text("Symbol\nAAA\nBBB\n")
+    sync_universes_to_db(store, tmp_path)
+    assert store.get_symbols("nifty50") == ["AAA", "BBB"]
+    (tmp_path / "nifty50.csv").write_text("Symbol\nAAA\nCCC\n")  # BBB dropped, CCC added
+    sync_universes_to_db(store, tmp_path)
+    assert store.get_symbols("nifty50") == ["AAA", "CCC"]
+    assert "BBB" in store.get_symbols(active_only=False)  # history kept
