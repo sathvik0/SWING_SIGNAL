@@ -38,3 +38,9 @@ class RSI2Trend(Strategy):
             "Exit on the first close above the 5 DMA.",
             target_estimate=x.sma5,
         )
+
+    def candidates(self, f, sctx):
+        return (f.close > f.sma200) & (f.rsi2 < self.params["max_rsi2"])
+
+    def exit_signal(self, f):
+        return f.close > f.sma5

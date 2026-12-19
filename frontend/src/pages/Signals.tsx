@@ -1,0 +1,107 @@
+import { Fragment, useMemo, useState } from "react";
+import { Link, useSearchParams } from "react-router-dom";
+import type { Signal, StrategyCard } from "../api";
+import Levels from "../components/Levels";
+import { CATEGORY_LABEL, ENTRY_LABEL, Loading, inr, num, signed, sizeFor, useData, useSettings, useSort } from "../lib";
+
+export default function Signals() {
+  const { data, error } = useData<{ date: string; signals: Signal[] }>("signals");
+  const { data: st } = useData<{ strategies: StrategyCard[] }>("strategies");
+  const { settings } = useSettings();
+  const [params, setParams] = useSearchParams();
+  const strategy = params.get("strategy") || "";
+  const [cat, setCat] = useState("");
+  const [sector, setSector] = useState("");
+  const [q, setQ] = useState("");
+  const [minHit, setMinHit] = useState(0);
+  const [open, setOpen] = useState<string | null>(null);
+
+  const rows = useMemo(() => (data?.signals ?? []).filter((s) =>
+    (!strategy || s.strategy === strategy) && (!cat || s.category === cat) && (!sector || s.sector === sector) &&
+    (!q || s.ticker.includes(q.toUpperCase()) || (s.name ?? "").toLowerCase().includes(q.toLowerCase())) &&
+    (!minHit || (!s.hit_rate.hidden && (s.hit_rate.rate ?? 0) >= minHit))), [data, strategy, cat, sector, q, minHit]);
+  const sectors = useMemo(() => [...new Set((data?.signals ?? []).map((s) => s.sector).filter(Boolean))].sort() as string[], [data]);
+  const rr = (s: Signal) => sizeFor(s.entry_trigger, s.stop, settings, s.target1, s.target2).rr_target1;
+  const { sorted, by, mark } = useSort<Signal>(rows, (s) => s.backtest?.expectancy_r ?? -9);
+  if (!data) return <Loading error={error} />;
+  const counts: Record<string, number> = {};
+  data.signals.forEach((s) => (counts[s.strategy] = (counts[s.strategy] ?? 0) + 1));
+
+  return (
+    <div className="space-y-3">
+      <div>
+        <h1 className="text-xl font-semibold">Signals for {data.date}</h1>
+        <p className="muted text-xs">Levels apply to the next session. Quantities use your capital {inr(settings.capital, 0)} and {settings.risk_pct}% risk per trade. Default sort: strategy backtest expectancy (not win rate).</p>
+      </div>
+      <div className="-mx-3 flex gap-1 overflow-x-auto px-3 pb-1 sm:flex-wrap">
+        <button className={`chip ${!strategy ? "chip-on" : ""}`} onClick={() => setParams({})}>All ({data.signals.length})</button>
+        {st?.strategies.map((x) => (
+          <button key={x.key} className={`chip ${strategy === x.key ? "chip-on" : ""}`} disabled={!counts[x.key]}
+            onClick={() => setParams({ strategy: x.key })}>{x.number}. {x.name} ({counts[x.key] ?? 0})</button>
+        ))}
+      </div>
+      <div className="flex flex-wrap gap-2">
+        <input className="input w-36" placeholder="Search symbol" value={q} onChange={(e) => setQ(e.target.value)} />
+        <select className="input" value={cat} onChange={(e) => setCat(e.target.value)}>
+          <option value="">All categories</option><option value="trend">Trend</option><option value="mean_reversion">Mean reversion</option>
+        </select>
+        <select className="input max-w-48" value={sector} onChange={(e) => setSector(e.target.value)}>
+          <option value="">All sectors</option>{sectors.map((x) => <option key={x}>{x}</option>)}
+        </select>
+        <select className="input" value={minHit} onChange={(e) => setMinHit(Number(e.target.value))}>
+          <option value={0}>Any hit rate</option>{[30, 40, 50, 60, 70].map((v) => <option key={v} value={v}>Hit rate ≥ {v}%</option>)}
+        </select>
+        <span className="muted self-center text-xs">{sorted.length} shown</span>
+      </div>
+      <div className="card overflow-x-auto !p-0">
+        <table className="tbl">
+          <thead><tr>
+            <th onClick={() => by("ticker")}>Symbol{mark("ticker")}</th>
+            <th onClick={() => by("strategy_name")}>Strategy{mark("strategy_name")}</th>
+            <th className="num" onClick={() => by("close")}>Price{mark("close")}</th>
+            <th className="num" onClick={() => by("entry_trigger")}>Entry{mark("entry_trigger")}</th>
+            <th className="num">Stop</th><th className="num">T1</th><th className="num">T2</th>
+            <th className="num" onClick={() => by(rr)}>R:R{mark(rr)}</th>
+            <th className="num">Qty</th>
+            <th className="num" onClick={() => by((s: Signal) => (s.hit_rate.hidden ? null : s.hit_rate.rate))}>Hit rate</th>
+            <th className="num" onClick={() => by((s: Signal) => s.backtest?.expectancy_r ?? -9)}>Exp. R</th>
+            <th onClick={() => by("sector")}>Sector{mark("sector")}</th>
+          </tr></thead>
+          <tbody>
+            {sorted.map((s) => {
+              const id = s.ticker + s.strategy;
+              const z = sizeFor(s.entry_trigger, s.stop, settings, s.target1, s.target2);
+              return (
+                <Fragment key={id}>
+                  <tr className="cursor-pointer hover:bg-slate-50 dark:hover:bg-slate-800/50" onClick={() => setOpen(open === id ? null : id)}>
+                    <td><Link to={`/stock/${s.ticker}`} onClick={(e) => e.stopPropagation()} className="font-medium hover:underline">{s.ticker}</Link></td>
+                    <td><span className="muted">{s.number}.</span> {s.strategy_name} <span className="muted text-xs">{CATEGORY_LABEL[s.category]}</span></td>
+                    <td className="num">{num(s.close)}</td>
+                    <td className="num">{num(s.entry_trigger)} <span className="muted text-[10px]">{ENTRY_LABEL[s.entry_type]}</span></td>
+                    <td className="num neg">{num(s.stop)}</td><td className="num pos">{num(s.target1)}</td><td className="num pos">{num(s.target2)}</td>
+                    <td className="num">{num(z.rr_target1)}</td>
+                    <td className="num">{z.qty}{z.capped ? "*" : ""}</td>
+                    <td className="num">{s.hit_rate.hidden ? <span className="muted">n&lt;50</span> : `${s.hit_rate.rate}%`}</td>
+                    <td className="num">{signed(s.backtest?.expectancy_r)}</td>
+                    <td className="max-w-40 truncate">{s.sector}</td>
+                  </tr>
+                  {open === id && (
+                    <tr><td colSpan={12} className="!whitespace-normal bg-slate-50 dark:bg-slate-900/60">
+                      <div className="sticky left-0 max-w-[min(100vw-40px,960px)] space-y-2 py-2">
+                        <div className="text-sm">{s.rationale}</div>
+                        <Levels s={s} />
+                        <div className="muted text-xs">Hit rate: {s.hit_rate.hidden ? s.hit_rate.reason : `${s.hit_rate.rate}% ${s.hit_rate.outcome} across ${s.hit_rate.sample} similar past signals (${s.hit_rate.matched_on.join(", ")})`}</div>
+                        {s.backtest && <div className="muted text-xs">Strategy backtest {s.backtest.start}–{s.backtest.end}: {s.backtest.trades} trades, win {s.backtest.win_rate}%, PF {num(s.backtest.profit_factor)}, out-of-sample {signed(s.backtest.oos_expectancy_r)}R{s.backtest.oos_flag ? ` ⚠ ${s.backtest.oos_flag}` : ""}</div>}
+                      </div>
+                    </td></tr>
+                  )}
+                </Fragment>
+              );
+            })}
+          </tbody>
+        </table>
+      </div>
+      <p className="muted text-xs">* quantity capped at {settings.max_position_pct}% of capital. Mean-reversion T1 is today's estimate of the rule-based exit level; the stop is the 3× ATR disaster stop.</p>
+    </div>
+  );
+}

@@ -39,3 +39,8 @@ class BaseBreakout(Strategy):
             swing_level=lo if lo > x.close * 0.85 else None,
             features={"base_high": round(hi, 2), "base_depth_pct": round(depth, 1)},
         )
+
+    def candidates(self, f, sctx):
+        p = self.params
+        hi = f["high"].shift(1).rolling(p["base_bars"]).max()
+        return (f.close > hi) & (f.close.shift(1) <= hi) & (f.vol_ratio >= p["min_volume_ratio"])

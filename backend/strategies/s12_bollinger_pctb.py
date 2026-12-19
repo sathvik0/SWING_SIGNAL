@@ -2,7 +2,13 @@
 
 from backend import indicators as ind
 from backend.strategies.base import Strategy
-from backend.strategies.common import MR_PARAMS, frame, mean_reversion_signal, mr_preconditions
+from backend.strategies.common import (
+    MR_PARAMS,
+    frame,
+    mean_reversion_signal,
+    mr_candidates,
+    mr_preconditions,
+)
 
 
 class BollingerPctB(Strategy):
@@ -36,3 +42,11 @@ class BollingerPctB(Strategy):
             target_estimate=float(bb["mid"].iloc[-1]),
             features={"pct_b": round(pb, 3)},
         )
+
+    def candidates(self, f, sctx):
+        bb = ind.bollinger(f["close"], self.params["bb_period"], self.params["bb_k"])
+        return mr_candidates(f, sctx) & (bb["pct_b"] < 0)
+
+    def exit_signal(self, f):
+        bb = ind.bollinger(f["close"], self.params["bb_period"], self.params["bb_k"])
+        return f.close >= bb["mid"]

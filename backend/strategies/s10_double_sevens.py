@@ -1,7 +1,13 @@
 """10. Double 7s (Connors)."""
 
 from backend.strategies.base import Strategy
-from backend.strategies.common import MR_PARAMS, frame, mean_reversion_signal, mr_preconditions
+from backend.strategies.common import (
+    MR_PARAMS,
+    frame,
+    mean_reversion_signal,
+    mr_candidates,
+    mr_preconditions,
+)
 
 
 class DoubleSevens(Strategy):
@@ -33,3 +39,10 @@ class DoubleSevens(Strategy):
             f"Exit on a close at a {n}-day high.",
             target_estimate=float(last.max()),
         )
+
+    def candidates(self, f, sctx):
+        n = self.params["days"]
+        return mr_candidates(f, sctx) & (f.close <= f.close.rolling(n).min())
+
+    def exit_signal(self, f):
+        return f.close >= f.close.rolling(self.params["days"]).max()

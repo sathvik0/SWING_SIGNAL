@@ -34,3 +34,8 @@ class MACDCross(Strategy):
             features={"macd": round(float(m["macd"].iloc[-1]), 3),
                       "macd_above_zero": bool(m["macd"].iloc[-1] > 0)},
         )
+
+    def candidates(self, f, sctx):
+        m = ind.macd(f["close"])
+        d = m["macd"] - m["signal"]
+        return (f.close > f.sma200) & (d > 0) & (d.shift(1) <= 0)

@@ -1,7 +1,13 @@
 """14. RSI(2) below 5 on a volume spike."""
 
 from backend.strategies.base import Strategy
-from backend.strategies.common import MR_PARAMS, frame, mean_reversion_signal, mr_preconditions
+from backend.strategies.common import (
+    MR_PARAMS,
+    frame,
+    mean_reversion_signal,
+    mr_candidates,
+    mr_preconditions,
+)
 
 
 class RSI2Volume(Strategy):
@@ -33,3 +39,10 @@ class RSI2Volume(Strategy):
             "Exit on the first close above the 5 DMA.",
             target_estimate=float(x.sma5),
         )
+
+    def candidates(self, f, sctx):
+        p = self.params
+        return mr_candidates(f, sctx) & (f.rsi2 < p["max_rsi2"]) & (f.vol_ratio > p["min_volume_ratio"])
+
+    def exit_signal(self, f):
+        return f.close > f.sma5

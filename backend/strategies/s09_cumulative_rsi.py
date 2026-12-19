@@ -1,7 +1,13 @@
 """9. Cumulative RSI(2) (Connors)."""
 
 from backend.strategies.base import Strategy
-from backend.strategies.common import MR_PARAMS, frame, mean_reversion_signal, mr_preconditions
+from backend.strategies.common import (
+    MR_PARAMS,
+    frame,
+    mean_reversion_signal,
+    mr_candidates,
+    mr_preconditions,
+)
 
 
 class CumulativeRSI(Strategy):
@@ -32,3 +38,9 @@ class CumulativeRSI(Strategy):
             f"Exit when RSI(2) closes above {self.params['exit_rsi']:g}.",
             features={"cum_rsi2": round(cum, 1)},
         )
+
+    def candidates(self, f, sctx):
+        return mr_candidates(f, sctx) & (f.rsi2 + f.rsi2.shift(1) < self.params["max_cum_rsi"])
+
+    def exit_signal(self, f):
+        return f.rsi2 > self.params["exit_rsi"]

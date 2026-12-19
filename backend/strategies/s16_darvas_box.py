@@ -184,3 +184,24 @@ class DarvasBox(Strategy):
             valid_days=1,
             features=features,
         )
+
+    # ------------------------------------------------------------ backtest
+    def candidates(self, f, sctx):
+        p = self.params
+        k = p["confirm_days"] + 1  # the top must lie at least k bars back
+        hi60 = f["high"].rolling(p["box_window"]).max()
+        held = f["high"].shift(k).rolling(p["box_window"] - k).max() >= hi60
+        near = f["close"] >= f["high"].rolling(p["high_lookback"]).max() * (
+            1 - (p["near_high_pct"] + p["max_depth_pct"]) / 100)
+        c = held & near
+        if p["require_above_200dma"]:
+            c &= f["close"] > f["close"].rolling(200).mean()
+        return c
+
+    def trail_stop(self, f, stop, entry):
+        """Raise the stop to the bottom of a new, higher box (classic Darvas trailing)."""
+        box = self.find_box(f)
+        if box is None or box["top"] <= entry:
+            return None
+        new = round(box["bottom"] * (1 - self.params["stop_buffer_pct"] / 100), 2)
+        return new if new > stop else None

@@ -12,3 +12,7 @@ data/csv/
 logs/
 node_modules/
 frontend/dist/
+data/snapshot/
+data/backtests/
+data/settings.json
+site/

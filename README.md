@@ -1,47 +1,110 @@
 # Swing Scanner & Backtester (NSE India)
 
-Daily swing-trading scanner + backtester for NSE stocks. **Educational use only, not
-investment advice. Past performance does not guarantee future results.**
+Scans the Nifty 500 every trading day for swing setups across 16 strategies, gives exact
+entry / stop / target levels and position sizes, backtests every strategy on ~10 years of
+data, shows how often similar past signals worked, and ranks the day's best candidates.
 
-Build plan and design decisions: [docs/PLAN.md](docs/PLAN.md). Status: **step 2 of 9
-(data layer + indicators)**. The full README (daily usage, adding a strategy, reading the
-stats) comes in step 8.
+**Educational use only, not investment advice. Past performance does not guarantee
+future results.**
 
-## Setup (backend, so far)
+- Website (read-only daily snapshot): https://sathvik0.github.io/techgig_h2/
+- Design and decisions: [docs/PLAN.md](docs/PLAN.md)
+
+## Quick start (full app)
 
 ```bash
-pip install -e ".[dev]"            # Python 3.11+
-cp .env.example .env               # optional; defaults work
-python -m backend.data.cli refresh-universes    # NSE Nifty 50/100/200/500 lists + sectors
-python -m backend.data.cli update --universe nifty500   # first run: 10y history, ~2 min
-python -m backend.data.cli status
-pytest                             # unit tests (offline)
-pytest -m network                  # live Yahoo smoke test
+docker compose up --build        # then open http://localhost:8000
 ```
 
-Run `update` again any time; it only fetches recent days (plus a 10-day overlap used to
-detect revised history). Other options: `--universe nifty50|nifty100|nifty200|watchlist`
-or `--symbols RELIANCE,TCS`. Edit `data/universes/watchlist.csv` for a custom list.
+The first start downloads 10 years of Nifty 500 prices and backtests every strategy
+(about 15 minutes; follow it with `docker compose logs -f`). After that the scan runs by
+itself every weekday at 16:30 IST, or press **Run scan** on the dashboard. Data lives in
+`./data` on your machine. For AI commentary, put `ANTHROPIC_API_KEY=...` in `.env`.
 
-## Data notes
+Without Docker:
 
-- Prices are split/bonus-adjusted (as Yahoo serves them, matching charting platforms).
-  Missing days are never forward-filled.
-- Yahoo sometimes misses a split/bonus adjustment, e.g. MOTILALOFS's 3:1 bonus in
-  Jan 2024 shows as a 75% "crash". When an overnight gap matches a standard split/bonus
-  ratio *and* the day's close confirms it, the earlier history is back-adjusted
-  automatically. Bars served on the wrong scale for one or two sessions (Yahoo's Muhurat
-  trading bars) are dropped.
-- Other moves larger than 50% (demergers like VEDL's in 2026, relistings, real crashes)
-  are kept and stored in the `price_anomalies` table. From step 3 on, signals and trades
-  that span them are excluded.
-- A symbol with no new bar for 21 days is marked inactive (delisted or suspended). Its
-  history is kept, and it is reactivated if data reappears.
+```bash
+pip install -e ".[dev,llm]"               # Python 3.11+
+python -m backend.data.cli refresh-universes
+python -m backend.pipeline                # update prices, backtest, scan, picks
+uvicorn backend.api.app:app --reload      # API on :8000
+cd frontend && npm ci && npm run dev      # UI on :5173 (proxies /api to :8000)
+```
 
-## Strategies so far
+## Daily usage
 
-Strategies live in `backend/strategies/`, one file each, and are discovered automatically.
-Parameters are in `config.yaml` under `strategies:`.
+1. After 16:30 IST the scan has run (or press **Run scan**).
+2. **Dashboard**: market regime (Nifty vs its 200-day average), breadth, sector strength,
+   signal counts per strategy, and the **Top picks** with their score breakdown.
+3. **Signals**: every setup with entry, stop, targets, R:R, quantity for *your* capital
+   and risk %, historical hit rate and the strategy's backtest expectancy. Filter by
+   strategy, category, sector or hit rate; tap a row for the reasoning.
+4. **Stock page**: candlestick chart with 20 EMA / 50 SMA / 200 SMA and the levels
+   drawn, every strategy the stock qualifies for today, and its past backtest trades.
+5. **Strategies / Backtest lab**: full reports; re-run any strategy with other
+   parameters, dates or costs.
+6. **Settings**: capital, risk per trade (default 1%), max position (default 20%),
+   filters, universe (Nifty 50/100/200/500 or your watchlist).
+
+Entries are for the **next session**: a *buy-stop* only fills if the price trades through
+the trigger; *next open* means buy at the open; the gap-down reclaim enters *at today's
+close*. Mean-reversion T1 is today's estimate of where the rule-based exit would trigger.
+
+## How the top picks are chosen (no AI involved)
+
+Every stock with at least one signal gets a 0–100 score from a fixed formula
+(`backend/picks.py`):
+
+| Component | Max | What it measures |
+|---|---|---|
+| Backtest edge | 25 | expectancy (full period and out-of-sample) and profit factor of the best strategy firing |
+| Strategies agreeing | 15 | number of strategies with a positive backtest edge firing on the stock today |
+| Hit rate | 10 | historical hit rate of similar past signals vs the strategy's base rate |
+| Sector strength | 15 | share of the sector above its 200 DMA and the sector's median RS rank |
+| Relative strength | 10 | the stock's 3- and 6-month RS rank vs the Nifty 500 |
+| Trend alignment | 10 | close > 50 DMA > 200 DMA, near the 52-week high |
+| Volume | 5 | volume vs 50-day average (breakout setups) |
+| Risk/reward | 5 | stop distance 1.5–8%, R:R to T1 |
+| Liquidity | 5 | 20-day average turnover |
+| Penalties | | market below 200 DMA (trend setups), > 10% above the 20 EMA, earnings within 7 days, strategy degraded out-of-sample |
+
+The **entry / exit** shown for a pick are the levels of the firing strategy with the
+best backtest edge. Stocks whose best strategy has no positive edge rank last.
+
+**Does this need an LLM?** No. Picking, levels, sizing, hit rates and backtests are all
+computed. The optional AI commentary (Claude) only *describes* the computed results:
+summaries, risk flags (earnings, news, weak sector, small samples) and a shortlist with
+reasons. It never computes numbers; any summary that quotes a number not present in the
+computed data is withheld. It is labelled "AI commentary" and cached per day.
+
+## Reading the statistics
+
+- **Expectancy (R)**: average profit per trade in units of initial risk, after costs.
+  +0.10R means that risking ₹1,000 per trade made ₹100 per trade on average. This is the
+  main ranking metric, then **profit factor** (gross profit ÷ gross loss). Win rate alone
+  says little: mean-reversion systems win often but small, breakouts lose often but
+  their winners are bigger.
+- **Historical hit rate**: of past signals from the same strategy with similar RSI,
+  ATR%, volume ratio, distance from the 200 DMA and market regime, the share that reached
+  Target 1 before the stop (trend strategies) or closed with a profit (mean reversion).
+  If fewer than 50 match, features are dropped one at a time; below 50 it is hidden.
+- **In-sample vs out-of-sample**: first 70% of the period vs the last 30%. Nothing is
+  optimised on the first part, so a flag here means the edge was unstable over time.
+- **Portfolio equity, CAGR, max drawdown**: ₹10 lakh, 1% risk per trade, at most 10
+  open positions; trades are taken in date order (ties: higher RS rank first). Per-trade
+  statistics weigh every signal equally, so they can differ from the portfolio's.
+- **Survivorship bias**: the universe is *today's* Nifty 500 applied to the past.
+  Stocks that dropped out are missing, which flatters results, most of all for breakout
+  and momentum strategies.
+
+Backtest rules: signals use data up to the close of day T; orders fill from T+1. A
+buy-stop fills at the trigger, or at the open if it gaps above, else lapses; stops fill
+at the stop or at the open if it gaps through; if a stop and a target fall in the same
+bar the stop is assumed first; close-based exits fill at the next open. Costs: 0.2%
+round trip plus 5 bps slippage per fill (`config.yaml` → `backtest`). Results are cached
+and re-run weekly (or `python -m backend.backtest.report --force`).
+
+## Strategies
 
 | # | Key | Category | # | Key | Category |
 |---|-----|----------|---|-----|----------|
@@ -54,40 +117,86 @@ Parameters are in `config.yaml` under `strategies:`.
 | 7 | `inside_bar_nr7` | trend | 15 | `gap_down_reclaim` | mean reversion |
 | 8 | `macd_cross` | trend | 16 | `darvas_box` | trend |
 
-All 16 have scanners and tests; backtests come in step 5. Each test compares the
-strategy run day by day on truncated data with an independent vectorised version of its
-rule, so a rule that peeks at future bars or drifts from its description fails.
+Parameters for each are in `config.yaml` under `strategies:` (add `enabled: false` to
+switch one off).
 
-```bash
-python -m backend.strategies.runner                         # all strategies, Nifty 500
-python -m backend.strategies.runner --strategy darvas_box --universe nifty50
+### Adding a strategy
+
+Create one file, e.g. `backend/strategies/s17_my_setup.py`:
+
+```python
+from backend.strategies.base import Strategy
+from backend.strategies.common import TREND_PARAMS, frame, trend_signal
+
+class MySetup(Strategy):
+    number = 17
+    key = "my_setup"
+    name = "My setup"
+    category = "trend"                       # or "mean_reversion"
+    description = "One sentence."
+    rules = ["Rule 1", "Rule 2"]
+    default_params = {**TREND_PARAMS, "lookback": 20}
+
+    def scan(self, df, ctx):                 # df: bars up to the signal day only
+        f = frame(df)                        # adds sma5/50/200, ema20, rsi2/14, atr14, vol_ratio
+        x = f.iloc[-1]
+        if not (x.close > x.sma50 > x.sma200):
+            return None
+        return trend_signal(self, f, ctx, entry=x.high * 1.001, rationale="Why it fired.")
+
+    # optional, makes backtests fast: a vectorised superset of the days scan() can fire
+    def candidates(self, f, sctx):
+        return (f.close > f.sma50) & (f.sma50 > f.sma200)
 ```
 
-Each setup comes with entry trigger, stop, targets and position size (capital and risk %
-from `config.yaml` → `sizing`).
+It is discovered automatically: it appears in the scan, the backtests, the website and
+the API. Mean-reversion strategies use `mean_reversion_signal(...)` and can define
+`exit_signal(f)` for their close-based exit rule. Add a test in `tests/strategies/`;
+`tests/test_backtest.py` already checks every strategy's `candidates()` never misses a
+day `scan()` fires on.
 
 ## Website and automatic refresh
 
-The snapshot is published at https://sathvik0.github.io/techgig_h2/ and rebuilt by
-`.github/workflows/refresh-site.yml`:
-
-- every weekday at 16:35 IST (after the NSE close; GitHub may start it a few minutes late)
-- on demand: GitHub → Actions → "Refresh site" → Run workflow
-- whenever code or config changes on `master`
+`.github/workflows/refresh-site.yml` runs the whole pipeline on GitHub Actions every
+weekday at 16:35 IST (and on demand: Actions → "Refresh site" → Run workflow), then
+publishes the React UI in read-only mode with that day's snapshot to GitHub Pages.
 
 One-time setup: the workflow must be on `master` (GitHub only runs schedules from the
-default branch), and Settings → Pages → Source must be **GitHub Actions**. GitHub pauses
-schedules in public repos after 60 days with no commits; re-enable them on the Actions tab.
+default branch), and Settings → Pages → Source must be **GitHub Actions**. For AI
+commentary on the website, add a repository secret `ANTHROPIC_API_KEY`. GitHub pauses
+schedules in public repos after 60 days without commits; re-enable them on the Actions tab.
 
-## Static snapshot (GitHub Pages)
+Build the static site locally: `python -m backend.pipeline && scripts/build_static_site.sh`
+(output in `site/`).
 
-`docs/index.html` is a read-only snapshot of the data layer (market regime, Nifty 500
-indicator table, sector breadth, data quality). Rebuild it after an update:
+## Project layout
 
-```bash
-python -m backend.data.cli update --universe nifty500
-python scripts/build_site.py
+```
+backend/
+  data/        providers (yfinance; Kite/Upstox pluggable), SQLite store, updater, cleaning
+  indicators/  EMA, SMA, RSI, ATR, MACD, Bollinger, IBS, volume, RS (TradingView conventions)
+  strategies/  one file per strategy + framework, filters, runner
+  backtest/    engine (fills/exits), metrics, portfolio, reports, walk-forward, cache
+  stats/       historical hit rate
+  llm/         optional AI commentary (Claude API)
+  api/         FastAPI app + scheduler
+  picks.py     top-picks scoring      pipeline.py  daily job      snapshot.py  market data
+frontend/      React + Vite + TypeScript + Tailwind, lightweight-charts, Recharts
+tests/         offline unit tests (pytest); `pytest -m network` adds a live Yahoo check
 ```
 
-Only completed sessions are stored: before 16:00 IST the day's bar is still forming, so
-the updater stops at the previous trading day.
+## Data notes
+
+- Prices are split/bonus-adjusted (as Yahoo serves them). Missing days are never filled.
+- Unadjusted bonuses in Yahoo's data (e.g. MOTILALOFS's 3:1 in Jan 2024) are detected
+  and back-adjusted when the gap matches a standard ratio and the close confirms it;
+  wrong-scale bars (Muhurat sessions) are dropped. Other moves over 50% (demergers,
+  relistings) are recorded as anomalies, and signals and trades spanning them are skipped.
+- Only completed sessions are stored (after 16:00 IST). Symbols with no new bar for 21
+  days are marked inactive.
+- Earnings dates and news come from yfinance on a best-effort basis; when missing they
+  are shown as unknown.
+
+## Not done yet
+
+Phase 2 (LightGBM probability model, step 9) waits for your go-ahead.

@@ -37,3 +37,7 @@ class BollingerSqueeze(Strategy):
             f"and price closed above the upper band (₹{bb['upper'].iloc[-1]:.2f}).",
             features={"bandwidth": round(float(bw.iloc[-1]), 4)},
         )
+
+    def candidates(self, f, sctx):
+        up = ind.bollinger(f["close"], self.params["bb_period"], self.params["bb_k"])["upper"]
+        return (f.close > up) & (f.close.shift(1) <= up.shift(1))

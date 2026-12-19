@@ -2,7 +2,13 @@
 
 from backend import indicators as ind
 from backend.strategies.base import Strategy
-from backend.strategies.common import MR_PARAMS, frame, mean_reversion_signal, mr_preconditions
+from backend.strategies.common import (
+    MR_PARAMS,
+    frame,
+    mean_reversion_signal,
+    mr_candidates,
+    mr_preconditions,
+)
 
 
 class ThreeLowerLows(Strategy):
@@ -35,3 +41,10 @@ class ThreeLowerLows(Strategy):
             target_estimate=float(f["sma5"].iloc[-1]),
             features={"down_days": run},
         )
+
+    def candidates(self, f, sctx):
+        down = (f["high"] < f["high"].shift(1)) & (f["low"] < f["low"].shift(1))
+        return mr_candidates(f, sctx) & (ind.consecutive(down) >= self.params["days"])
+
+    def exit_signal(self, f):
+        return (f.close > f.close.shift(1)) | (f.close > f.sma5)

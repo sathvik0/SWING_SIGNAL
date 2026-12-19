@@ -7,7 +7,7 @@ swing point is only known 3 bars later; at T only swings up to T-3 are used.
 import numpy as np
 
 from backend.strategies.base import Strategy
-from backend.strategies.common import TREND_PARAMS, frame, trend_signal
+from backend.strategies.common import TREND_PARAMS, frame, high_252, trend_signal
 
 
 def swing_points(high, low, k=3):
@@ -93,3 +93,7 @@ class VCP(Strategy):
             features={"contractions": len(run), "last_depth_pct": round(run[-1], 1),
                       "pivot": round(float(pivot), 2), "vcp_volume_ratio": round(vol10 / vol50, 2)},
         )
+
+    def candidates(self, f, sctx):
+        hi = high_252(f) * (1 - self.params["max_from_high_pct"] / 100)
+        return (f.close > f.sma50) & (f.sma50 > f.sma200) & (f.close >= hi)

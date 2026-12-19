@@ -1,6 +1,7 @@
 # Swing Scanner & Backtester (NSE) — Build Plan
 
-Status: **Step 1, proposal. Nothing is built until this is approved.**
+Status: **Steps 1–8 built** (data, 16 strategies, backtests with walk-forward and regime/year breakdowns, hit rates, top picks, optional AI commentary, web app, Docker, daily GitHub Pages refresh). Step 9 (ML) waits for approval. See the README for usage.
+
 Educational use only. Not investment advice.
 
 ---

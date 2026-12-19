@@ -31,6 +31,7 @@ class ExitPlan:
     trail: str | None = "ema20"  # trailing rule for the remainder
     time_stop_days: int | None = None
     disaster_stop_atr: float | None = None
+    limit_target: bool = False  # exit everything at target1 (limit order), e.g. a gap fill
 
 
 TREND_EXIT = ExitPlan(kind="trend")
@@ -87,6 +88,19 @@ class ScanContext:
         return bool(b.iloc[-1] > b.iloc[-200:].mean())
 
 
+@dataclass
+class SeriesContext:
+    """Whole-history context for vectorised backtest hooks, aligned to the stock's dates.
+
+    Values on day t use information up to t only (same contract as ScanContext)."""
+
+    symbol: str
+    market_bull: pd.Series  # bool: Nifty 50 close > its 200-day average
+    rs_rank_3m: pd.Series  # float percentile 0-100 (NaN when unknown)
+    rs_rank_6m: pd.Series
+    universes: tuple[str, ...] = ()
+
+
 class Strategy(ABC):
     """Base class. Subclasses set the class attributes and implement `scan`."""
 
@@ -112,6 +126,21 @@ class Strategy(ABC):
     @abstractmethod
     def scan(self, df: pd.DataFrame, ctx: ScanContext) -> Signal | None:
         """Return a Signal for the last bar of df, or None."""
+
+    # ---------------------------------------------------------- backtest hooks
+    def candidates(self, f: pd.DataFrame, sctx: SeriesContext) -> pd.Series | None:
+        """Vectorised pre-filter for the backtest: a bool Series that is True on every day
+        `scan` could fire (a superset; `scan` still decides). None = test every day.
+        `f` is `common.frame(df)` over the whole history; the result must be causal."""
+        return None
+
+    def exit_signal(self, f: pd.DataFrame) -> pd.Series | None:
+        """Close-based rule exit (filled at the next open), e.g. close > 5 DMA. None = none."""
+        return None
+
+    def trail_stop(self, f: pd.DataFrame, stop: float, entry: float) -> float | None:
+        """Optional trailing stop, evaluated at each close on bars up to that day."""
+        return None
 
     def info(self) -> dict[str, Any]:
         return {

@@ -37,3 +37,7 @@ class InsideBarNR7(Strategy):
             swing_level=float(x.low),
             features={"inside_bar": inside, "nr7": nr7},
         )
+
+    def candidates(self, f, sctx):
+        pattern = ind.inside_bar(f["high"], f["low"]) | ind.nr7(f["high"], f["low"])
+        return (f.close > f.sma50) & (f.sma50 > f.sma200) & pattern.astype(bool)

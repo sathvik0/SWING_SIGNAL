@@ -33,3 +33,6 @@ class TrendPullback(Strategy):
             f"20 EMA (₹{x.ema20:.2f}) today and closed above it.",
             features={"ema20": round(float(x.ema20), 2)},
         )
+
+    def candidates(self, f, sctx):
+        return (f.close > f.sma50) & (f.close > f.sma200) & (f.low <= f.ema20) & (f.ema20 <= f.close)

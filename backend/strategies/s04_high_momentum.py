@@ -1,7 +1,7 @@
 """4. 52-week-high momentum with top-quintile relative strength."""
 
 from backend.strategies.base import Strategy
-from backend.strategies.common import TREND_PARAMS, frame, trend_signal
+from backend.strategies.common import TREND_PARAMS, frame, high_252, trend_signal
 
 
 class HighMomentum(Strategy):
@@ -42,3 +42,9 @@ class HighMomentum(Strategy):
             features={"pct_from_52w_high": round(from_high, 1), "rs_rank_3m": ctx.rs_rank_3m,
                       "rs_rank_6m": ctx.rs_rank_6m},
         )
+
+    def candidates(self, f, sctx):
+        p = self.params
+        hi = high_252(f) * (1 - p["max_from_high_pct"] / 100)
+        rs = (sctx.rs_rank_3m >= p["min_rs_rank"]) & (sctx.rs_rank_6m >= p["min_rs_rank"])
+        return rs & (f.close > f.sma50) & (f.close >= hi)

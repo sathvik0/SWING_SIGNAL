@@ -1,7 +1,13 @@
 """15. Gap down of more than 2% that reclaims the open."""
 
-from backend.strategies.base import Strategy
-from backend.strategies.common import MR_PARAMS, frame, mean_reversion_signal, mr_preconditions
+from backend.strategies.base import ExitPlan, Strategy
+from backend.strategies.common import (
+    MR_PARAMS,
+    frame,
+    mean_reversion_signal,
+    mr_candidates,
+    mr_preconditions,
+)
 
 
 class GapDownReclaim(Strategy):
@@ -40,3 +46,14 @@ class GapDownReclaim(Strategy):
             entry_type="close",
             features={"gap_pct": round(gap, 2)},
         )
+
+    def exit_plan(self):
+        return ExitPlan(kind="gap_fill", target1_r=None, target2_r=None, partial_pct=0, trail=None,
+                        time_stop_days=self.params["time_stop_days"],
+                        disaster_stop_atr=self.params["disaster_atr"], limit_target=True)
+
+    def candidates(self, f, sctx):
+        prev = f.close.shift(1)
+        gap = (f.open / prev - 1) * 100
+        return (mr_candidates(f, sctx) & (gap <= -self.params["min_gap_pct"])
+                & (f.open < f.close) & (f.close < prev))

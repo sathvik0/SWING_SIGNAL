@@ -147,3 +147,12 @@ def mr_preconditions(f: pd.DataFrame, ctx: ScanContext) -> bool:
 TREND_PARAMS = {"swing_bars": 10, "stop_buffer_pct": 0.1, "atr_mult": 1.5,
                 "target1_r": 2.0, "target2_r": 3.0, "entry_buffer_pct": 0.1}
 MR_PARAMS = {"disaster_atr": 3.0, "time_stop_days": 10}
+
+
+def mr_candidates(f: pd.DataFrame, sctx) -> pd.Series:
+    """Vectorised `mr_preconditions` over the whole history (backtest pre-filter)."""
+    return (f["close"] > f["sma200"]) & sctx.market_bull.astype(bool)
+
+
+def high_252(f: pd.DataFrame) -> pd.Series:
+    return f["high"].rolling(252, min_periods=1).max()

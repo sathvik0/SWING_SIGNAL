@@ -2,7 +2,13 @@
 
 from backend import indicators as ind
 from backend.strategies.base import Strategy
-from backend.strategies.common import MR_PARAMS, frame, mean_reversion_signal, mr_preconditions
+from backend.strategies.common import (
+    MR_PARAMS,
+    frame,
+    mean_reversion_signal,
+    mr_candidates,
+    mr_preconditions,
+)
 
 
 class LowIBS(Strategy):
@@ -40,3 +46,9 @@ class LowIBS(Strategy):
             f"Exit when IBS closes above {p['exit_ibs']:g}.",
             features={"ibs": round(ibs, 3), "turnover_cr": round(turnover / 1e7, 1)},
         )
+
+    def candidates(self, f, sctx):
+        return mr_candidates(f, sctx) & (ind.ibs(f["high"], f["low"], f["close"]) < self.params["max_ibs"])
+
+    def exit_signal(self, f):
+        return ind.ibs(f["high"], f["low"], f["close"]) > self.params["exit_ibs"]
