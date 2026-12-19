@@ -40,7 +40,12 @@ schedule:
 
 llm:
   enabled: true                 # only active when ANTHROPIC_API_KEY is set
-  model: null                   # set in step 7
+  model: null                   # null = claude-opus-5-5
+
+ml:
+  enabled: true                 # phase 2 LightGBM probability model (needs pip install ".[ml]")
+  monte_carlo: true             # Monte Carlo on each strategy's backtest trades
+  monte_carlo_runs: 2000
 
 # Per-strategy parameter overrides. Any key left out uses the strategy's default.
 # Add `enabled: false` to switch a strategy off.

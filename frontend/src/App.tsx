@@ -3,6 +3,7 @@ import Layout from "./components/Layout";
 import { SettingsProvider } from "./lib";
 import BacktestLab from "./pages/BacktestLab";
 import Dashboard from "./pages/Dashboard";
+import Model from "./pages/Model";
 import Settings from "./pages/Settings";
 import Signals from "./pages/Signals";
 import StockDetail from "./pages/StockDetail";
@@ -20,6 +21,7 @@ export default function App() {
             <Route path="strategies" element={<Strategies />} />
             <Route path="strategies/:key" element={<StrategyDetail />} />
             <Route path="stock/:symbol" element={<StockDetail />} />
+            <Route path="model" element={<Model />} />
             <Route path="lab" element={<BacktestLab />} />
             <Route path="settings" element={<Settings />} />
           </Route>

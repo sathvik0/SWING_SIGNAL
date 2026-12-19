@@ -1,5 +1,6 @@
 import type { Period, Report } from "../api";
 import EquityChart from "./EquityChart";
+import MonteCarloView from "./MonteCarloView";
 import Stat from "./Stat";
 import { num, pct, signed, tone } from "../lib";
 
@@ -59,6 +60,7 @@ export default function ReportView({ r }: { r: Report }) {
           <Table rows={[["With stop", f], ["Without stop", r.without_stops]]} />
           <p className="muted mt-1 text-xs">Without the stop: CAGR {pct(r.without_stops.cagr_pct)}, max DD {pct(r.without_stops.max_drawdown_pct)}.</p></div>}
       </div>
+      {r.monte_carlo && <MonteCarloView mc={r.monte_carlo} />}
       {r.by_year && <div className="card"><h3 className="mb-2 font-semibold">By year</h3><Table rows={Object.entries(r.by_year)} /></div>}
       {r.exit_reasons && <div className="card text-xs"><b className="text-sm">Exits</b>{" "}
         {Object.entries(r.exit_reasons).map(([k, v]) => <span key={k} className="chip mr-1">{k.replace(/_/g, " ")}: {v}</span>)}</div>}

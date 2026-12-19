@@ -91,6 +91,7 @@ export default function Signals() {
                         <div className="text-sm">{s.rationale}</div>
                         <Levels s={s} />
                         <div className="muted text-xs">Hit rate: {s.hit_rate.hidden ? s.hit_rate.reason : `${s.hit_rate.rate}% ${s.hit_rate.outcome} across ${s.hit_rate.sample} similar past signals (${s.hit_rate.matched_on.join(", ")})`}</div>
+                        {s.ml_prob != null && <div className="muted text-xs">Model probability (phase 2, calibrated): {s.ml_prob}% · <a className="underline" href="#/model">how good is the model?</a></div>}
                         {s.backtest && <div className="muted text-xs">Strategy backtest {s.backtest.start}–{s.backtest.end}: {s.backtest.trades} trades, win {s.backtest.win_rate}%, PF {num(s.backtest.profit_factor)}, out-of-sample {signed(s.backtest.oos_expectancy_r)}R{s.backtest.oos_flag ? ` ⚠ ${s.backtest.oos_flag}` : ""}</div>}
                       </div>
                     </td></tr>

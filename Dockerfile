@@ -11,7 +11,9 @@ ENV PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1
 WORKDIR /app
 COPY pyproject.toml ./
 COPY backend/ backend/
-RUN pip install --no-cache-dir ".[llm]"
+# libgomp1: OpenMP runtime LightGBM needs (not in the slim image)
+RUN apt-get update && apt-get install -y --no-install-recommends libgomp1 && rm -rf /var/lib/apt/lists/*
+RUN pip install --no-cache-dir ".[llm,ml]"
 COPY alembic.ini config.yaml ./
 COPY data/universes/ data/universes/
 COPY --from=ui /ui/dist frontend/dist

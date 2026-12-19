@@ -3,7 +3,7 @@ import { STATIC } from "../api";
 
 const NAV = [
   ["/", "Dashboard"], ["/signals", "Signals"], ["/strategies", "Strategies"],
-  ["/lab", "Backtest lab"], ["/settings", "Settings"],
+  ["/model", "Model"], ["/lab", "Backtest lab"], ["/settings", "Settings"],
 ] as const;
 
 export default function Layout() {

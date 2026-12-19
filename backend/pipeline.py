@@ -71,6 +71,15 @@ def bt_summary(rep: dict | None, strat) -> dict | None:
     }
 
 
+def mc_brief(mc: dict | None) -> dict | None:
+    y = (mc or {}).get("one_year")
+    if not y:
+        return None
+    return {"ret_p5": y["return_pct"]["p5"], "ret_p50": y["return_pct"]["p50"],
+            "ret_p95": y["return_pct"]["p95"], "dd_p5": y["max_dd_pct"]["p5"],
+            "prob_losing_year_pct": y["prob_losing_year_pct"]}
+
+
 def run_daily(
     cfg: AppConfig, store: PriceStore, update: bool = True, backtest: str = "auto",
     llm: bool = True, stock_files: str = "signals", events: bool = True,
@@ -124,6 +133,31 @@ def run_daily(
                                  strat.category, strat.exit_plan().kind)
         signals.append(d)
     signals.sort(key=lambda s: (s["number"], s["ticker"]))
+
+    # ---- Monte Carlo per strategy (cached on the backtest cache key + sizing)
+    if cfg.ml.monte_carlo:
+        from backend.backtest.montecarlo import cached_monte_carlo
+
+        for k, rep in reports.items():
+            t = prepared.get(k)
+            if t is not None and not t.empty:
+                rep["monte_carlo"] = cached_monte_carlo(cfg, rep, t)
+
+    # ---- phase 2: ML probability (shown per signal only if it beats the baseline)
+    ml_report = None
+    if cfg.ml.enabled:
+        from backend.ml.model import signal_frame, train_and_score
+
+        sec_of = {r["s"]: r.get("sec") for r in rows}
+        today = signal_frame(signals, rows_by, reg["above"], sec_of)
+        try:
+            ml_report, probs = train_and_score(cfg, reports, prepared, by_key, today)
+        except Exception:  # never let the optional model break the daily scan
+            log.exception("ml: training failed")
+            ml_report, probs = None, None
+        if ml_report is not None and probs is not None:
+            for d, pr in zip(signals, probs, strict=True):
+                d["ml_prob"] = round(float(pr) * 100, 1) if ml_report["useful"] else None
     as_of = signals[0]["date"] if signals else reg["date"]
 
     # ---- picks: score, look up earnings for the leaders, re-score
@@ -160,6 +194,7 @@ def run_daily(
             "signals_today": counts.get(s.key, 0), "rank": rank_of.get(s.key),
             "backtest": summaries.get(s.key),
             "equity_curve": (rep.get("full") or {}).get("equity_curve", []),
+            "monte_carlo": mc_brief(rep.get("monte_carlo")),
         })
     for k, rep in reports.items():
         write_json(out / "backtests" / f"{k}.json", rep)
@@ -173,10 +208,13 @@ def run_daily(
         "anomalies": anomalies(store), "sizing": cfg.sizing.model_dump(),
         "filters": cfg.filters.model_dump(), "backtest_config": cfg.backtest.model_dump(),
         "ai_available": ai is not None,
+        "ml": None if not ml_report else {"useful": ml_report["useful"],
+                                          "skill_pct": ml_report.get("skill_pct")},
         "nifty_chart": chart_payload(bench_df, 500),
     })
     write_json(out / "strategies.json", {"strategies": strat_cards})
     write_json(out / "signals.json", {"date": as_of, "signals": signals})
+    write_json(out / "ml.json", {"enabled": cfg.ml.enabled, "report": ml_report})
     write_json(out / "stocks.json", {"date": reg["date"], "rows": rows})
     write_json(out / "picks.json", {
         "date": as_of, "picks": picks, "commentary": ai,

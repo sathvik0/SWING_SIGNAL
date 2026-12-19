@@ -37,7 +37,7 @@ def trade_stats(trades: pd.DataFrame, years: float | None = None) -> dict[str, A
 
 def portfolio_sim(
     trades: pd.DataFrame, capital: float, risk_pct: float, max_position_pct: float,
-    max_concurrent: int, start: pd.Timestamp, end: pd.Timestamp,
+    max_concurrent: int, start: pd.Timestamp, end: pd.Timestamp, keep_taken: bool = False,
 ) -> dict[str, Any]:
     """Take trades in entry order (ties: higher 6M RS rank first) while fewer than
     `max_concurrent` are open and cash allows; size by risk on current (realised) equity,
@@ -53,6 +53,8 @@ def portfolio_sim(
     open_pos: list[tuple[pd.Timestamp, float, float]] = []  # (exit date, cost, pnl)
     curve = [(start, capital)]
     taken = skipped = 0
+    taken_idx: list = []
+    taken_frac: list = []  # position size as a fraction of equity at entry
 
     def close_until(day: pd.Timestamp, inclusive: bool) -> None:
         nonlocal equity, cash, open_pos
@@ -66,7 +68,7 @@ def portfolio_sim(
                 keep.append((x, cost, pnl))
         open_pos = keep
 
-    for row in t.itertuples(index=False):
+    for row in t.itertuples(index=True):
         close_until(row.e_dt, inclusive=False)  # exits before today's entries free slots
         if len(open_pos) >= max_concurrent or row.risk <= 0:
             skipped += 1
@@ -80,6 +82,9 @@ def portfolio_sim(
         cash -= cost
         open_pos.append((row.x_dt, cost, cost * row.ret_pct / 100))
         taken += 1
+        if keep_taken:
+            taken_idx.append(row.Index)
+            taken_frac.append(cost / equity)
     close_until(pd.Timestamp.max, inclusive=True)
     eq = pd.Series([v for _, v in curve], index=pd.DatetimeIndex([d for d, _ in curve]))
     eq = eq.groupby(level=0).last().sort_index()
@@ -88,10 +93,14 @@ def portfolio_sim(
     yrs = max((end - start).days / 365.25, 1e-9)
     final = float(eq.iloc[-1])
     cagr = ((final / capital) ** (1 / yrs) - 1) * 100 if final > 0 else -100.0
-    return {
+    out = {
         "cagr_pct": _r(cagr), "max_drawdown_pct": _r(dd), "final_equity": round(final),
         "taken": taken, "skipped": skipped, "equity_curve": _downsample(eq, 300),
     }
+    if keep_taken:
+        out["taken_index"] = taken_idx
+        out["taken_fraction"] = taken_frac
+    return out
 
 
 def group_stats(trades: pd.DataFrame, by: pd.Series) -> dict[str, dict]:

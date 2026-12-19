@@ -24,7 +24,7 @@ itself every weekday at 16:30 IST, or press **Run scan** on the dashboard. Data 
 Without Docker:
 
 ```bash
-pip install -e ".[dev,llm]"               # Python 3.11+
+pip install -e ".[dev,llm,ml]"            # Python 3.11+ (ml = LightGBM, optional)
 python -m backend.data.cli refresh-universes
 python -m backend.pipeline                # update prices, backtest, scan, picks
 uvicorn backend.api.app:app --reload      # API on :8000
@@ -96,6 +96,20 @@ computed data is withheld. It is labelled "AI commentary" and cached per day.
 - **Survivorship bias**: the universe is *today's* Nifty 500 applied to the past.
   Stocks that dropped out are missing, which flatters results, most of all for breakout
   and momentum strategies.
+
+- **Monte Carlo** (strategy pages): the trades the portfolio took, at the sizes they
+  actually got, replayed thousands of times. *Reshuffled history* reorders them: the end
+  result is the same, but the drawdown and losing streaks change. If the real drawdown is
+  worse than almost every reshuffle, losses came in clusters (sell-offs hit many positions
+  at once), so plan for the real drawdown. *One-year bootstrap* builds 4,000 years from 12
+  randomly drawn real months (each month's trades kept together) and shows the typical
+  year, a 1-in-20 bad year, the chance of a losing year and the drawdown to expect.
+- **Probability model** (Model page, phase 2): LightGBM trained walk-forward by year on
+  signal features, calibrated with isotonic regression, scored with the Brier score
+  against a baseline of each strategy's own past win rate. Per-signal probabilities are
+  only shown if it beats that baseline out of sample. On the current data it does not
+  (Brier skill −0.6%, AUC within a strategy 0.49): once you know which strategy fired,
+  the features don't separate good setups from bad ones. Switch with `ml.enabled`.
 
 Backtest rules: signals use data up to the close of day T; orders fill from T+1. A
 buy-stop fills at the trigger, or at the open if it gaps above, else lapses; stops fill
@@ -176,8 +190,9 @@ backend/
   data/        providers (yfinance; Kite/Upstox pluggable), SQLite store, updater, cleaning
   indicators/  EMA, SMA, RSI, ATR, MACD, Bollinger, IBS, volume, RS (TradingView conventions)
   strategies/  one file per strategy + framework, filters, runner
-  backtest/    engine (fills/exits), metrics, portfolio, reports, walk-forward, cache
+  backtest/    engine (fills/exits), metrics, portfolio, reports, walk-forward, Monte Carlo
   stats/       historical hit rate
+  ml/          phase 2 probability model (LightGBM + isotonic, walk-forward)
   llm/         optional AI commentary (Claude API)
   api/         FastAPI app + scheduler
   picks.py     top-picks scoring      pipeline.py  daily job      snapshot.py  market data
@@ -197,6 +212,3 @@ tests/         offline unit tests (pytest); `pytest -m network` adds a live Yaho
 - Earnings dates and news come from yfinance on a best-effort basis; when missing they
   are shown as unknown.
 
-## Not done yet
-
-Phase 2 (LightGBM probability model, step 9) waits for your go-ahead.

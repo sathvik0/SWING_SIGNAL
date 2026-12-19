@@ -9,6 +9,7 @@ const STATIC_FILES: Record<string, string> = {
   signals: "signals.json",
   picks: "picks.json",
   stocks: "stocks.json",
+  ml: "ml.json",
 };
 
 function url(path: string): string {
@@ -78,7 +79,7 @@ export type Signal = {
   target1: number | null; target2: number | null; exit_rule: string; rationale: string;
   entry_type: "stop" | "open" | "close"; features: Record<string, unknown>;
   name: string | null; sector: string | null; close: number; sizing: Sizing;
-  backtest: BtSummary | null; hit_rate: HitRate;
+  backtest: BtSummary | null; hit_rate: HitRate; ml_prob?: number | null;
 };
 
 export type Row = {
@@ -110,6 +111,8 @@ export type StrategyCard = {
   number: number; key: string; name: string; category: string; description: string;
   rules: string[]; params: Record<string, unknown>; signals_today: number; rank: number | null;
   backtest: BtSummary | null; equity_curve: [string, number][];
+  monte_carlo?: { ret_p5: number; ret_p50: number; ret_p95: number; dd_p5: number;
+    prob_losing_year_pct: number } | null;
 };
 
 export type Pick = {
@@ -145,6 +148,36 @@ export type Report = {
   by_regime?: Record<string, Period>; by_year?: Record<string, Period>;
   exit_reasons?: Record<string, number>; without_stops?: Period;
   survivorship_note: string; generated_at: string; runtime_s: number;
+  monte_carlo?: MonteCarlo | null;
+};
+
+export type Pcts = { p5: number; p25: number; p50: number; p75: number; p95: number };
+
+export type MonteCarlo = {
+  risk_pct: number; max_position_pct: number; max_concurrent: number; trades_taken: number;
+  note: string;
+  reshuffle: { runs: number; trades: number; actual_max_dd_pct: number; max_dd_pct: Pcts;
+    worst_max_dd_pct: number; pct_runs_worse_dd: number; actual_losing_streak: number;
+    losing_streak: Pcts };
+  one_year: null | { runs: number; months_sampled_from: number; trades_per_year: number;
+    return_pct: Pcts; max_dd_pct: Pcts; prob_losing_year_pct: number;
+    prob_dd_worse_than_20_pct: number; prob_return_above_15_pct: number;
+    fan: ({ month: number } & Pcts)[] };
+};
+
+export type MlReport = {
+  version: number; trades: number; n: number; brier: number; brier_base: number;
+  skill_pct: number | null; auc: number | null; auc_base: number | null;
+  within_strategy_auc: number | null; useful: boolean; start: string; end: string;
+  folds: { year: number; train: number; test: number; brier: number; brier_base: number;
+    auc: number | null }[];
+  calibration: { bin: string; predicted: number; observed: number; n: number }[];
+  quintiles: { quintile: number; avg_prob: number; hit_rate: number; avg_r: number;
+    n: number }[];
+  per_strategy: { strategy: string; n: number; brier: number; brier_base: number;
+    skill_pct: number | null; auc: number | null; avg_r_all: number; avg_r_top20: number }[];
+  importance: { feature: string; label: string; pct: number }[];
+  method: string;
 };
 
 export type StockDetail = {

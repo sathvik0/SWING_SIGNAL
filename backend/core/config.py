@@ -60,6 +60,12 @@ class LLMConfig(BaseModel):
     model: str | None = None
 
 
+class MLConfig(BaseModel):
+    enabled: bool = False  # phase 2 feature flag
+    monte_carlo: bool = True
+    monte_carlo_runs: int = 2000
+
+
 class AppConfig(BaseModel):
     model_config = ConfigDict(extra="ignore")
 
@@ -69,6 +75,7 @@ class AppConfig(BaseModel):
     backtest: BacktestConfig = Field(default_factory=BacktestConfig)
     schedule: ScheduleConfig = Field(default_factory=ScheduleConfig)
     llm: LLMConfig = Field(default_factory=LLMConfig)
+    ml: MLConfig = Field(default_factory=MLConfig)
     strategies: dict[str, dict[str, Any]] = Field(default_factory=dict)
 
     def path(self, relative: str) -> Path:

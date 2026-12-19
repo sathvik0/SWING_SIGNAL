@@ -36,6 +36,7 @@ export default function Strategies() {
                   <EquityChart data={s.equity_curve} height={70} compact />
                   <div className="muted flex justify-between text-[11px]"><span>{b.trades.toLocaleString("en-IN")} trades · CAGR {pct(b.cagr_pct, 1)}</span>
                     <span className={tone(b.oos_expectancy_r)}>OOS {signed(b.oos_expectancy_r)}R</span></div>
+                  {s.monte_carlo && <div className="muted text-[11px]">Monte Carlo year: median <span className={tone(s.monte_carlo.ret_p50)}>{pct(s.monte_carlo.ret_p50, 0, true)}</span>, 1 in 20 <span className={tone(s.monte_carlo.ret_p5)}>{pct(s.monte_carlo.ret_p5, 0, true)}</span> · losing year {pct(s.monte_carlo.prob_losing_year_pct, 0)}</div>}
                   {b.oos_flag && <div className="mt-1 text-[11px] text-amber-600 dark:text-amber-400">⚠ {b.oos_flag}</div>}
                 </>
               ) : <div className="muted mt-2 text-xs">Not backtested yet.</div>}

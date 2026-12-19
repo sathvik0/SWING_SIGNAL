@@ -18,6 +18,7 @@ from contextlib import asynccontextmanager
 from pathlib import Path
 from typing import Any
 
+import pandas as pd
 from fastapi import FastAPI, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse
@@ -174,6 +175,11 @@ def backtest_report(key: str) -> Any:
     return read_snapshot(f"backtests/{_safe(key)}.json")
 
 
+@app.get("/api/ml")
+def ml_report() -> Any:
+    return read_snapshot("ml.json")
+
+
 @app.get("/api/signals")
 def signals() -> Any:
     return read_snapshot("signals.json")
@@ -243,7 +249,13 @@ def run_backtest(req: BacktestRequest) -> dict:
             if getattr(req, k) is not None:
                 setattr(cfg.backtest, k, getattr(req, k))
         data = load_backtest_data(PriceStore(get_engine()), cfg, req.universe)
-        rep, _ = strategy_report(data, strat, cfg, req.start, req.end)
+        rep, trades = strategy_report(data, strat, cfg, req.start, req.end)
+        if cfg.ml.monte_carlo and trades is not None and not trades.empty:
+            from backend.backtest.montecarlo import monte_carlo
+
+            rep["monte_carlo"] = monte_carlo(trades, cfg, pd.Timestamp(rep["start"]),
+                                             pd.Timestamp(rep["end"]),
+                                             runs=cfg.ml.monte_carlo_runs)
         return rep
 
     return JOBS.start("backtest", work, strategy=req.strategy)
