@@ -7,7 +7,7 @@ data, shows how often similar past signals worked, and ranks the day's best cand
 **Educational use only, not investment advice. Past performance does not guarantee
 future results.**
 
-- Website (read-only daily snapshot): https://sathvik0.github.io/techgig_h2/
+- Website (read-only daily snapshot): https://sathvik0.github.io/swing_signal/
 - Design and decisions: [docs/PLAN.md](docs/PLAN.md)
 
 ## Quick start (full app)
