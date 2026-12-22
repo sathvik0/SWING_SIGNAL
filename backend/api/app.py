@@ -180,6 +180,28 @@ def ml_report() -> Any:
     return read_snapshot("ml.json")
 
 
+@app.get("/api/intraday")
+def intraday_snapshot() -> Any:
+    return read_snapshot("intraday.json")
+
+
+@app.post("/api/intraday/refresh")
+def intraday_refresh(mode: str = "auto") -> dict:
+    """Day-trading section only (fast): evening plan, or the 09:30 morning update."""
+    from backend import intraday as intra
+
+    if mode not in ("auto", "plan", "morning"):
+        raise HTTPException(422, "mode must be auto, plan or morning")
+    m = intra.auto_mode() if mode == "auto" else mode
+
+    def work() -> dict:
+        out = intra.run(m)
+        return {"mode": m, "watchlist": len(out["watchlist"]),
+                "shortlist": len((out.get("morning") or {}).get("shortlist", []))}
+
+    return JOBS.start("intraday", work)
+
+
 @app.get("/api/signals")
 def signals() -> Any:
     return read_snapshot("signals.json")

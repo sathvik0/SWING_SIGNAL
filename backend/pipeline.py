@@ -83,6 +83,7 @@ def mc_brief(mc: dict | None) -> dict | None:
 def run_daily(
     cfg: AppConfig, store: PriceStore, update: bool = True, backtest: str = "auto",
     llm: bool = True, stock_files: str = "signals", events: bool = True,
+    intraday: str | None = "auto",
 ) -> dict[str, Any]:
     t0 = time.time()
     universe = cfg.data.universe
@@ -253,9 +254,21 @@ def run_daily(
             "signals": sig_by_sym.get(sym, []), "past_trades": past[:60],
             "past_summary": _past_summary(past),
         })
+    day = None
+    if intraday:
+        try:
+            from backend import intraday as intra
+
+            mode = intra.auto_mode() if intraday == "auto" else intraday
+            out = intra.run(mode, cfg)
+            day = {"mode": mode, "watchlist": len(out["watchlist"]),
+                   "shortlist": len((out.get("morning") or {}).get("shortlist", []))}
+        except Exception:  # the day-trading section must never break the swing scan
+            log.exception("intraday section failed")
     log.info("pipeline done in %.0fs: %d signals, %d picks", time.time() - t0, len(signals),
              len(picks))
-    return {"as_of": as_of, "signals": len(signals), "picks": len(picks), "ai": ai is not None}
+    return {"as_of": as_of, "signals": len(signals), "picks": len(picks), "ai": ai is not None,
+            "intraday": day}
 
 
 def _past_summary(past: list[dict]) -> dict:
@@ -276,11 +289,14 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--no-llm", action="store_true")
     ap.add_argument("--no-events", action="store_true", help="skip earnings/news lookups")
     ap.add_argument("--stock-files", choices=["signals", "all"], default="signals")
+    ap.add_argument("--intraday", choices=["auto", "plan", "morning", "off"], default="auto",
+                    help="day-trading section: auto = morning update during market hours (IST)")
     args = ap.parse_args(argv)
     setup_logging()
     res = run_daily(get_config(), PriceStore(get_engine()), update=not args.no_update,
                     backtest=args.backtest, llm=not args.no_llm, stock_files=args.stock_files,
-                    events=not args.no_events)
+                    events=not args.no_events,
+                    intraday=None if args.intraday == "off" else args.intraday)
     print(json.dumps(res))
     return 0
 

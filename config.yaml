@@ -33,6 +33,7 @@ backtest:
   max_concurrent_positions: 10
   in_sample_pct: 70
   oos_degradation_flag_pct: 50  # flag if OOS expectancy falls more than this vs IS
+  intraday_cost_pct: 0.1        # day trades, round trip: brokerage + STT + charges + slippage
 
 schedule:
   eod_time: "16:30"

@@ -1,4 +1,5 @@
 import { HashRouter, Route, Routes } from "react-router-dom";
+import DayTrading from "./pages/DayTrading";
 import Layout from "./components/Layout";
 import { SettingsProvider } from "./lib";
 import BacktestLab from "./pages/BacktestLab";
@@ -18,6 +19,7 @@ export default function App() {
           <Route element={<Layout />}>
             <Route index element={<Dashboard />} />
             <Route path="signals" element={<Signals />} />
+            <Route path="day" element={<DayTrading />} />
             <Route path="strategies" element={<Strategies />} />
             <Route path="strategies/:key" element={<StrategyDetail />} />
             <Route path="stock/:symbol" element={<StockDetail />} />

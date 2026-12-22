@@ -50,6 +50,52 @@ Entries are for the **next session**: a *buy-stop* only fills if the price trade
 the trigger; *next open* means buy at the open; the gap-down reclaim enters *at today's
 close*. Mean-reversion T1 is today's estimate of where the rule-based exit would trigger.
 
+## Day trading section
+
+The **Day trading** page covers intraday setups on the Nifty 100 (liquid enough to get in
+and out the same day). Every trade enters between 09:30 and 14:30 and is closed by 15:15.
+
+**Two updates a day:**
+- **After the close (16:35 IST): watchlist for the next session.** It's built from the
+  daily close and lists stocks in a clear trend (close vs 20 and 50 DMA) that have a setup
+  lined up. Each comes with its levels: previous high, low and close, and the central pivot
+  range (CPR). It also shows the Nifty's daily trend and each sector's strength rank.
+- **Morning (09:35 IST): the shortlist.** After the 15-minute opening range, it reads
+  today's 5-minute bars: the Nifty's opening gap and its move at 09:30, the average 09:30
+  move of each sector, and every stock's opening range. A ranked shortlist follows, each
+  stock with its trigger, stop, 2R target, quantity, and status (waiting, open, target hit,
+  stopped out). Status is worked out by replaying today's bars with the backtest's own fill
+  rules.
+
+| Setup | Rule |
+|---|---|
+| Opening-range breakout | Yesterday was an NR7 or inside day. Break of the 09:15–09:30 range in the trend direction; stop at the other side of the range. |
+| Previous-day high/low breakout | Uptrend: buy the break of yesterday's high. Downtrend: short the break of yesterday's low. Stop 0.4× daily ATR. |
+| Gap and go | Opens at least 1% beyond yesterday's close in the trend direction, and the first 15 minutes close that way. Break of the opening range. |
+| Narrow-CPR trend day | Yesterday's CPR is under 0.25% of price. Opening-range break on the side the stock opened. |
+
+**How the shortlist is filtered.** A trade is *aligned* when the Nifty 50 and the stock's
+sector are both moving the trade's way at 09:30. The backtest scores every setup both
+aligned and not aligned. A stock makes the shortlist only if its setup, in its alignment
+state, averaged at least +0.03R after costs over 30 or more backtest trades. The ranking
+weighs alignment, whether the sector's daily trend agrees (strong for longs, weak for
+shorts), the backtest edge, and how many setups agree on the stock.
+
+**Backtest.** Nifty 100, 5-minute bars, 0.1% round-trip costs (`backtest.intraday_cost_pct`).
+If the entry bar also touches the stop, the trade counts as stopped. A target touched on the
+entry bar isn't counted. Free Yahoo intraday data only goes back about 60 days, so the
+backtest covers one market phase and is a sanity check, not proof. It re-runs weekly. In
+the first run (25 Sep – 22 Dec 2026, 2,225 trades), aligned trades averaged +0.02R and
+non-aligned −0.08R. Opening-range breakout and narrow-CPR aligned made about +0.07R each.
+Gap-and-go lost money either way.
+
+**Delays.** Yahoo intraday prices can be a few minutes late, and GitHub can start the
+09:35 run several minutes late. Check the live price with your broker before entering.
+
+Run it by hand with `python -m backend.intraday [plan|morning|auto]`. The daily pipeline
+also runs it at the end (`--intraday auto|plan|morning|off`; `auto` means the morning
+update during market hours, the plan otherwise).
+
 ## How the top picks are chosen (no AI involved)
 
 Every stock with at least one signal gets a 0–100 score from a fixed formula
@@ -187,8 +233,18 @@ day `scan()` fires on.
 ## Website and automatic refresh
 
 `.github/workflows/refresh-site.yml` runs the whole pipeline on GitHub Actions every
-weekday at 16:35 IST (and on demand: Actions → "Refresh site" → Run workflow), then
-publishes the React UI in read-only mode with that day's snapshot to GitHub Pages.
+weekday at 09:35 IST (day-trading morning update; the weekly backtests are skipped to
+keep it quick) and 16:35 IST (after the close), then publishes the React UI in read-only
+mode with that snapshot to GitHub Pages.
+
+**Refresh button** (top right of every page):
+- **On the website,** it shows when the data was built and opens this repo's "Refresh
+  site" job on GitHub. Tap **Run workflow** there (you need to be logged in to GitHub).
+  When the run finishes (5–10 minutes), tap **Reload latest data**. A public static page
+  can't start the job by itself without exposing a GitHub token, which is why it hands
+  off to GitHub.
+- **In the full app (docker compose),** the button starts the refresh directly: either the
+  fast day-trading update or a full refresh.
 
 One-time setup: the workflow must be on `master` (GitHub only runs schedules from the
 default branch), and Settings → Pages → Source must be **GitHub Actions**. For AI
