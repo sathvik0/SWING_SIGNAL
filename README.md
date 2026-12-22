@@ -76,10 +76,27 @@ and out the same day). Every trade enters between 09:30 and 14:30 and is closed 
 
 **How the shortlist is filtered.** A trade is *aligned* when the Nifty 50 and the stock's
 sector are both moving the trade's way at 09:30. The backtest scores every setup both
-aligned and not aligned. A stock makes the shortlist only if its setup, in its alignment
-state, averaged at least +0.03R after costs over 30 or more backtest trades. The ranking
-weighs alignment, whether the sector's daily trend agrees (strong for longs, weak for
-shorts), the backtest edge, and how many setups agree on the stock.
+aligned and not aligned, and separately for each entry window: 09:30–10:30, 10:30–12:00,
+12:00–13:30 and 13:30–14:30. A waiting stock makes the shortlist only if its setup averaged
+at least +0.03R after costs over 30 or more backtest trades, in its alignment state and in
+the **window you're in now**. If the setup alone has fewer than 30 trades in that window,
+all setups pooled are used instead. The ranking weighs alignment, whether the sector's
+daily trend agrees (strong for longs, weak for shorts), that edge, and how many setups
+agree on the stock.
+
+**Refreshing during the day.** Each refresh re-reads the 5-minute bars, and the page
+follows the clock:
+- **Before 13:30:** new entries are allowed. A banner shows the minutes left and the
+  current window's edge. The shortlist holds setups still waiting for their trigger, with
+  the distance to the trigger.
+- **13:30–15:15:** no new entries. Trades entered after 13:30 lost money in the backtest
+  (−0.42R aligned, −0.19R not; small sample), because they rarely reach the target before
+  the close. The page lists only trades that already triggered, each with its entry time,
+  fill and profit so far in R.
+- **After 15:15:** today's results.
+
+When two setups trigger on the same bar, the one with the better edge for that window is
+shown. Anything that triggered after 13:30 is marked "after cutoff: skip".
 
 **Backtest.** Nifty 100, 5-minute bars, 0.1% round-trip costs (`backtest.intraday_cost_pct`).
 If the entry bar also touches the stop, the trade counts as stopped. A target touched on the
@@ -237,14 +254,23 @@ weekday at 09:35 IST (day-trading morning update; the weekly backtests are skipp
 keep it quick) and 16:35 IST (after the close), then publishes the React UI in read-only
 mode with that snapshot to GitHub Pages.
 
-**Refresh button** (top right of every page):
-- **On the website,** it shows when the data was built and opens this repo's "Refresh
-  site" job on GitHub. Tap **Run workflow** there (you need to be logged in to GitHub).
-  When the run finishes (5–10 minutes), tap **Reload latest data**. A public static page
-  can't start the job by itself without exposing a GitHub token, which is why it hands
-  off to GitHub.
-- **In the full app (docker compose),** the button starts the refresh directly: either the
-  fast day-trading update or a full refresh.
+**Refresh button** (top right of every page). **Refresh everything** downloads the latest
+prices, re-runs the swing scan, top picks and day-trading update, and republishes the site.
+- **On the website,** it's one tap after a one-time setup on each device:
+  1. Create a [fine-grained GitHub token](https://github.com/settings/personal-access-tokens/new).
+     Under **Repository access**, choose only this repository; under **Permissions**, set
+     **Actions** to **Read and write**, and nothing else.
+  2. Paste it into the Refresh panel. It's stored only in that browser (localStorage), never
+     in the site or the repo. You can remove it from the panel at any time, or revoke it on
+     GitHub.
+
+  After that, **Refresh everything now** starts the "Refresh site" workflow through
+  GitHub's API, shows its progress (queued, then the current step), and reloads the page
+  once the new site is published, usually 5–10 minutes later. Ticking **Also re-run all
+  backtests** adds about 10 minutes. Without a token, the panel links to the job on GitHub
+  (tap **Run workflow** there), then **Reload latest data**.
+- **In the full app (docker compose),** the button runs the refresh on the backend
+  directly: either everything, or just the fast day-trading update.
 
 One-time setup: the workflow must be on `master` (GitHub only runs schedules from the
 default branch), and Settings → Pages → Source must be **GitHub Actions**. For AI

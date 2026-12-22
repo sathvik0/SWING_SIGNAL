@@ -55,10 +55,33 @@ export default function DayTrading() {
           {Object.entries(data.setups).map(([k, v]) => <li key={k}><b>{v.name}</b>: {v.rule}</li>)}
           <li><b>Direction</b> follows the stock's daily trend (close vs 20 and 50 DMA). Flat stocks are skipped.</li>
           <li><b>Aligned</b> means the Nifty 50 and the stock's sector were both moving the trade's way at 09:30.</li>
-          <li><b>Shortlist</b> keeps only setups whose backtest in that alignment state averaged at least +0.03R after costs over 30+ trades; ranked by alignment, whether the sector's daily trend agrees (strong sector for longs, weak for shorts), backtest edge and how many setups agree.</li>
+          <li><b>Time of day:</b> the shortlist uses each setup's backtest record for the current entry window (09:30–10:30, 10:30–12:00, 12:00–13:30). No new entries after 13:30: entries after that lost money in the backtest.</li>
+          <li><b>Shortlist</b> keeps only waiting setups whose backtest in this window and alignment state averaged at least +0.03R after costs over 30+ trades; ranked by alignment, whether the sector's daily trend agrees (strong sector for longs, weak for shorts), backtest edge and how many setups agree.</li>
           <li>Prices from Yahoo can be delayed by a few minutes; check the live price with your broker before entering.</li>
         </ul>
       </section>
+    </div>
+  );
+}
+
+function PhaseBanner({ m, bt }: { m: NonNullable<Intraday["morning"]>; bt: Intraday["backtest"] }) {
+  const w = m.window && bt?.by_window?.all;
+  const edge = (al: "aligned" | "not_aligned") => (w ? bt!.by_window!.all[al][m.window!] : undefined);
+  const cls = { opening: "bg-slate-100 dark:bg-slate-800", entries: "bg-emerald-50 text-emerald-900 dark:bg-emerald-950/50 dark:text-emerald-200",
+    manage: "bg-amber-50 text-amber-900 dark:bg-amber-950/50 dark:text-amber-200", closed: "bg-slate-100 dark:bg-slate-800" }[m.phase];
+  return (
+    <div className={`rounded-lg px-3 py-2 text-sm ${cls}`}>
+      {m.phase === "entries" && <>
+        <b>New entries open: {m.minutes_to_cutoff} min left</b> (until {m.no_new_entries_after}). Now in the {m.window} window, where trades
+        with the Nifty and sector averaged <b>{signed(edge("aligned")?.avg_r, 2, "R")}</b> and trades against them {signed(edge("not_aligned")?.avg_r, 2, "R")} in the backtest.
+        The shortlist uses each setup's record in this window.
+      </>}
+      {m.phase === "manage" && <>
+        <b>No new entries after {m.no_new_entries_after}.</b> In the backtest, trades entered after {m.no_new_entries_after} lost money (rarely reached the target before the close).
+        Manage open trades below; everything is closed at 15:15 ({m.minutes_to_exit} min left).
+      </>}
+      {m.phase === "closed" && <><b>Session over.</b> Today's trades and how they ended are below.</>}
+      {m.phase === "opening" && <><b>Opening range forming</b> (09:15–09:30). Refresh after 09:30.</>}
     </div>
   );
 }
@@ -69,51 +92,73 @@ function Morning({ data }: { data: Intraday }) {
   const [open, setOpen] = useState<string | null>(null);
   const [showOthers, setShowOthers] = useState(false);
   const rows = showOthers ? [...m.shortlist, ...m.others] : m.shortlist;
+  const live = m.phase === "entries";
+  const qtyFor = (x: IntraPick) => sizeFor(x.trigger, x.trigger - Math.abs(x.trigger - x.stop), settings);
+  const done = m.triggered ?? [];
+  const totalR = done.filter((x) => !x.after_cutoff && x.pnl_r != null).reduce((a, x) => a + (x.pnl_r ?? 0), 0);
   return (
-    <section className="space-y-2">
-      <div className="flex flex-wrap items-end justify-between gap-2">
-        <div>
-          <h2 className="font-semibold">Shortlist for {m.date} <span className="muted text-xs font-normal">as of {m.as_of}</span></h2>
-          <p className="muted text-xs">
-            {m.shortlist.length} of {m.candidates} candidates passed the backtest filter. Status replays today's 5-minute bars
-            with the backtest's fill rules. Quantities use {inr(settings.capital, 0)} and {settings.risk_pct}% risk; costs {m.cost_pct}% round trip.
-          </p>
-        </div>
-        {m.others.length > 0 && <button className="btn-ghost text-xs" onClick={() => setShowOthers(!showOthers)}>
-          {showOthers ? "Shortlist only" : `Show ${m.others.length} weaker candidates`}</button>}
+    <section className="space-y-3">
+      <div>
+        <h2 className="font-semibold">Live for {m.date} <span className="muted text-xs font-normal">data to {m.as_of}</span></h2>
+        <p className="muted text-xs">Status replays today's 5-minute bars with the backtest's fill rules. Quantities use {inr(settings.capital, 0)} and {settings.risk_pct}% risk; costs {m.cost_pct}% round trip.</p>
       </div>
-      {rows.length === 0 ? <div className="card muted text-sm">No setup passed the filters today.</div> : (
-        <div className="card overflow-x-auto !p-0">
-          <table className="tbl">
-            <thead><tr><th>Stock</th><th>Side</th><th>Setup</th><th>Trigger</th><th>Stop</th><th>Target</th><th>Qty</th><th>Status</th><th>Last</th><th>Fit</th><th>60-day edge</th></tr></thead>
-            <tbody>
-              {rows.map((x) => {
-                const key = x.symbol + x.setup;
-                // sizing is symmetric: risk per share is the distance to the stop either way
-                const z = sizeFor(x.trigger, x.trigger - Math.abs(x.trigger - x.stop), settings);
+      <PhaseBanner m={m} bt={data.backtest} />
+
+      {live && <div className="space-y-2">
+        <div className="flex flex-wrap items-end justify-between gap-2">
+          <h3 className="text-sm font-semibold">Waiting for a trigger: best for this time of day ({m.shortlist.length})</h3>
+          {m.others.length > 0 && <button className="btn-ghost text-xs" onClick={() => setShowOthers(!showOthers)}>
+            {showOthers ? "Shortlist only" : `Show ${m.others.length} weaker`}</button>}
+        </div>
+        {rows.length === 0 ? <div className="card muted text-sm">Nothing waiting passes the filter in this window. Setups that already triggered are below.</div> : (
+          <div className="card overflow-x-auto !p-0">
+            <table className="tbl">
+              <thead><tr><th>Stock</th><th>Side</th><th>Setup</th><th>Trigger</th><th>Stop</th><th>Target</th><th>Qty</th><th>Last</th><th>To trigger</th><th>Fit</th><th>Edge now</th></tr></thead>
+              <tbody>{rows.map((x) => {
+                const z = qtyFor(x);
                 return (
-                  <Fragment key={key}>
-                    <tr className={`cursor-pointer ${x.edge_ok ? "" : "opacity-60"}`} onClick={() => setOpen(open === key ? null : key)}>
+                  <Fragment key={x.symbol}>
+                    <tr className={`cursor-pointer ${x.edge_ok ? "" : "opacity-60"}`} onClick={() => setOpen(open === x.symbol ? null : x.symbol)}>
                       <td><Link to={`/stock/${x.symbol}`} className="font-medium text-indigo-600 dark:text-indigo-400" onClick={(e) => e.stopPropagation()}>{x.symbol}</Link><div className="muted text-[11px]">{x.sector}</div></td>
                       <td className={x.side === "long" ? "pos font-medium" : "neg font-medium"}>{x.side === "long" ? "Buy" : "Sell"}</td>
                       <td>{x.setup_name}{x.setups.length > 1 && <div className="muted text-[11px]">+{x.setups.length - 1} agree</div>}</td>
-                      <td className="tabular-nums">{num(x.trigger)}</td>
-                      <td className="tabular-nums">{num(x.stop)}</td>
-                      <td className="tabular-nums">{num(x.target)}</td>
-                      <td className="tabular-nums">{z.qty}</td>
-                      <td><span className={`rounded px-1.5 py-0.5 text-[11px] ${STATUS_CLS[x.status] ?? "bg-slate-100 dark:bg-slate-800"}`}>{x.status}</span></td>
-                      <td className="tabular-nums">{num(x.last)}</td>
+                      <td className="tabular-nums">{num(x.trigger)}</td><td className="tabular-nums">{num(x.stop)}</td><td className="tabular-nums">{num(x.target)}</td>
+                      <td className="tabular-nums">{z.qty}</td><td className="tabular-nums">{num(x.last)}</td>
+                      <td className="tabular-nums">{pct(x.to_trigger_pct, 2)}</td>
                       <td className="text-xs">{x.aligned ? "✓ Nifty + sector" : "against market"}{x.sector_supports ? " · sector trend agrees" : ""}</td>
                       <td className={`tabular-nums ${tone(x.backtest?.avg_r)}`}>{x.backtest?.trades ? `${signed(x.backtest.avg_r, 2, "R")} (${x.backtest.trades})` : "–"}</td>
                     </tr>
-                    {open === key && <tr><td colSpan={11} className="!whitespace-normal"><PickDetail x={x} data={data} qty={z.qty} risk={z.risk_amount} /></td></tr>}
+                    {open === x.symbol && <tr><td colSpan={11} className="!whitespace-normal"><PickDetail x={x} data={data} qty={z.qty} risk={z.risk_amount} /></td></tr>}
                   </Fragment>
                 );
-              })}
-            </tbody>
-          </table>
-        </div>
-      )}
+              })}</tbody>
+            </table>
+          </div>
+        )}
+      </div>}
+
+      <div className="space-y-2">
+        <h3 className="text-sm font-semibold">Triggered today ({done.length}){done.length > 0 && <span className={`ml-2 font-normal ${tone(totalR)}`}>total {signed(totalR, 2, "R")} before {m.no_new_entries_after}</span>}</h3>
+        {done.length === 0 ? <div className="card muted text-sm">No setup has triggered yet.</div> : (
+          <div className="card overflow-x-auto !p-0">
+            <table className="tbl">
+              <thead><tr><th>Stock</th><th>Side</th><th>Setup</th><th>Entered</th><th>Fill</th><th>Stop</th><th>Target</th><th>Last / exit</th><th>Status</th><th>P&L</th></tr></thead>
+              <tbody>{done.map((x) => (
+                <tr key={x.symbol} className={x.after_cutoff ? "opacity-60" : ""}>
+                  <td><Link to={`/stock/${x.symbol}`} className="font-medium text-indigo-600 dark:text-indigo-400">{x.symbol}</Link><div className="muted text-[11px]">{x.sector}</div></td>
+                  <td className={x.side === "long" ? "pos font-medium" : "neg font-medium"}>{x.side === "long" ? "Buy" : "Sell"}</td>
+                  <td>{x.setup_name}</td>
+                  <td className="tabular-nums">{x.entry_time}{x.after_cutoff && <div className="text-[11px] text-amber-700 dark:text-amber-300">after cutoff: skip</div>}</td>
+                  <td className="tabular-nums">{num(x.fill)}</td><td className="tabular-nums">{num(x.stop)}</td><td className="tabular-nums">{num(x.target)}</td>
+                  <td className="tabular-nums">{num(x.exit ?? x.last)}</td>
+                  <td><span className={`rounded px-1.5 py-0.5 text-[11px] ${STATUS_CLS[x.status] ?? "bg-slate-100 dark:bg-slate-800"}`}>{x.status}</span></td>
+                  <td className={`tabular-nums font-medium ${tone(x.pnl_r)}`}>{signed(x.pnl_r, 2, "R")}</td>
+                </tr>
+              ))}</tbody>
+            </table>
+          </div>
+        )}
+      </div>
     </section>
   );
 }
@@ -122,11 +167,10 @@ function PickDetail({ x, data, qty, risk }: { x: IntraPick; data: Intraday; qty:
   const buy = x.side === "long";
   return (
     <div className="space-y-1 py-1 text-xs">
-      <div><b>Plan:</b> {buy ? "Buy" : "Sell short"} {qty} if price {buy ? "rises above" : "falls below"} ₹{num(x.trigger)}. Stop ₹{num(x.stop)} ({num(x.risk_pct)}% away, risk {inr(risk, 0)}); target ₹{num(x.target)} (2R). Exit whatever is left at 15:15. No new entry after 14:30.</div>
-      <div><b>Today:</b> gap {pct(x.gap_pct, 2, true)}, opening range ₹{num(x.or_low)}–₹{num(x.or_high)}, sector {x.sector_move_pct == null ? "–" : pct(x.sector_move_pct, 2, true)} at 09:30.
-        {x.fill != null && <> Filled at ₹{num(x.fill)}{x.exit != null && <>, exited at ₹{num(x.exit)}</>}.</>}</div>
+      <div><b>Plan:</b> {buy ? "Buy" : "Sell short"} {qty} if price {buy ? "rises above" : "falls below"} ₹{num(x.trigger)} ({pct(x.to_trigger_pct, 2)} away). Stop ₹{num(x.stop)} ({num(x.risk_pct)}% away, risk {inr(risk, 0)}); target ₹{num(x.target)} (2R). Exit whatever is left at 15:15.</div>
+      <div><b>Today:</b> gap {pct(x.gap_pct, 2, true)}, opening range ₹{num(x.or_low)}–₹{num(x.or_high)}, sector {x.sector_move_pct == null ? "–" : pct(x.sector_move_pct, 2, true)} at 09:30.</div>
       <div><b>Setups agreeing:</b> {x.setups.map((k) => data.setups[k]?.name ?? k).join(", ")}</div>
-      {x.backtest && x.backtest.trades > 0 && <div><b>Backtest (last 60 days, {x.aligned ? "aligned" : "not aligned"}):</b> {x.backtest.trades} trades, win {pct(x.backtest.win_rate)}, avg {signed(x.backtest.avg_r, 2, "R")}, PF {num(x.backtest.profit_factor)}. Small sample.</div>}
+      {x.backtest && x.backtest.trades > 0 && <div><b>Backtest, entries in {x.window} ({x.aligned ? "aligned" : "not aligned"}, {x.edge_basis === "setup" ? "this setup" : "all setups pooled: too few for this setup alone"}):</b> {x.backtest.trades} trades, win {pct(x.backtest.win_rate)}, avg {signed(x.backtest.avg_r, 2, "R")}, PF {num(x.backtest.profit_factor)}. Small sample.</div>}
     </div>
   );
 }
@@ -228,6 +272,22 @@ function Backtest({ data }: { data: Intraday }) {
           </tbody>
         </table>
       </div>
+      {b.by_window && b.windows && <>
+        <h3 className="mt-4 mb-1 text-sm font-semibold">By time of entry</h3>
+        <p className="muted mb-2 text-xs">The live shortlist uses the row for the current window (a setup needs 30+ trades there, otherwise all setups pooled). Top line per window: with the Nifty and sector; second line: against.</p>
+        <div className="overflow-x-auto">
+          <table className="tbl">
+            <thead><tr><th>Entry window</th><th>All setups</th>{Object.keys(b.setups).map((k) => <th key={k}>{data.setups[k]?.name ?? k}</th>)}</tr></thead>
+            <tbody>{b.windows.map((w) => (["aligned", "not_aligned"] as const).map((al) => (
+              <tr key={w + al}>
+                <td>{al === "aligned" ? <b>{w}</b> : ""} <span className="muted text-[11px]">{al === "aligned" ? "with" : "against"}</span></td>
+                <td>{cell(b.by_window!.all[al][w])}</td>
+                {Object.keys(b.setups).map((k) => <td key={k}>{cell(b.by_window![k]?.[al]?.[w])}</td>)}
+              </tr>
+            )))}</tbody>
+          </table>
+        </div>
+      </>}
     </section>
   );
 }

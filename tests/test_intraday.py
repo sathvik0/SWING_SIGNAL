@@ -175,3 +175,71 @@ def test_market_context_bias():
     assert it.market_context(up)["bias"] == "bullish"
     down = _daily(n=260, drift=-0.003)
     assert it.market_context(down)["bias"] == "bearish"
+
+
+# ------------------------------------------------------------------ time of day
+@pytest.mark.parametrize("t,win,phase", [
+    ("09:20", None, "opening"), ("09:30", "09:30-10:30", "entries"),
+    ("11:59", "10:30-12:00", "entries"), ("13:29", "12:00-13:30", "entries"),
+    ("13:30", "13:30-14:30", "manage"), ("14:00", "13:30-14:30", "manage"),
+    ("14:45", None, "manage"), ("15:15", None, "closed"),
+])
+def test_windows_and_phases(t, win, phase):
+    tt = dt.time.fromisoformat(t)
+    assert it.window_of(tt) == win and it.window_of(t) == win
+    assert it.phase_of(tt) == phase
+
+
+def _bt(setup_n, pooled_n, setup_r=0.2, pooled_r=0.05):
+    w = "10:30-12:00"
+    st = {"trades": setup_n, "avg_r": setup_r}
+    pool = {"trades": pooled_n, "avg_r": pooled_r}
+    return {"by_window": {"orb": {"aligned": {w: st}}, "all": {"aligned": {w: pool},
+                                                               "not_aligned": {w: {}}}}}
+
+
+def test_edge_for_uses_setup_then_pooled():
+    w = "10:30-12:00"
+    assert it.edge_for(_bt(40, 300), "orb", True, w)[::2] == (0.2, "setup")
+    assert it.edge_for(_bt(10, 300), "orb", True, w)[::2] == (0.05, "all setups")
+    assert it.edge_for(_bt(10, 12), "orb", True, w)[::2] == (None, "too few trades")
+    assert it.edge_for(_bt(40, 300), "orb", True, None)[0] is None
+    assert it.edge_for(None, "orb", True, w)[0] is None
+
+
+def _live(until: str):
+    """A stock in an uptrend (NR7 yesterday) breaking its opening range at 09:45, with the
+    Nifty up; data up to `until`."""
+    prev = day_bars("2026-12-21", [(100, 100.5, 99.5, 100)] * 75)
+    up = [(101, 101.5, 100.8, 101.2)] * 3 + [(101.2, 101.4, 101.0, 101.3)] * 3 + \
+        [(101.3, 102.0, 101.2, 101.9)] + [(101.9, 102.1, 101.7, 101.9)] * 68
+    today = day_bars("2026-12-22", up)
+    n_prev = day_bars("2026-12-21", [(20000, 20010, 19990, 20000)] * 75)
+    n_today = day_bars("2026-12-22", [(20050, 20080, 20040, 20060)] * 75)
+    cut = pd.Timestamp(f"2026-12-22 {until}", tz=it.IST)
+    bars = {"AAA": pd.concat([prev, today[today.index < cut]]),
+            it.NIFTY: pd.concat([n_prev, n_today[n_today.index < cut]])}
+    plan = {"market": {"close": 20000}, "sector_of": {"AAA": "X"}, "based_on": "2026-12-21",
+            "pdc_all": {}, "watchlist": [{
+                "symbol": "AAA", "name": "A", "sector": "X", "sector_supports": True,
+                "side": 1, "trend": "up", "setups": ["orb", "gap_go"], "nr7": True,
+                "inside": False, "atr_pct": 2.0,
+                "levels": {"pdh": 100.5, "pdl": 99.5, "pdc": 100.0}}]}
+    win = {w: {"trades": 100, "avg_r": 0.1} for w in ("09:30-10:30", "10:30-12:00",
+                                                     "12:00-13:30", "13:30-14:30")}
+    bt = {"by_window": {"all": {"aligned": win, "not_aligned": win}}}
+    return it.morning_update(plan, bars, bt, COST)
+
+
+def test_live_update_follows_the_clock():
+    early = _live("09:40")  # before the breakout: waiting, on the shortlist
+    assert early["phase"] == "entries" and early["window"] == "09:30-10:30"
+    assert [x["symbol"] for x in early["shortlist"]] == ["AAA"] and early["triggered"] == []
+    assert early["minutes_to_cutoff"] == 13 * 60 + 30 - (9 * 60 + 40)  # data to 09:40
+    mid = _live("11:00")  # triggered at 09:45: moves to the triggered list with its P&L
+    assert mid["shortlist"] == [] and mid["triggered"][0]["entry_time"] == "09:45"
+    assert mid["triggered"][0]["status"] == "open" and mid["triggered"][0]["pnl_r"] is not None
+    late = _live("14:00")  # after 13:30: no new entries, manage only
+    assert late["phase"] == "manage" and late["shortlist"] == [] and late["others"] == []
+    assert late["minutes_to_exit"] == 15 * 60 + 15 - (14 * 60 + 0)
+    assert not late["triggered"][0]["after_cutoff"]

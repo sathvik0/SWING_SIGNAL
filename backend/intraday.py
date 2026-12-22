@@ -47,7 +47,10 @@ OR_END = dt.time(9, 30)
 LAST_ENTRY = dt.time(14, 30)
 EXIT_AT = dt.time(15, 15)
 NIFTY = "^NSEI"
-BT_VERSION = 1
+BT_VERSION = 2
+# time-of-day windows for entries; the live shortlist uses the edge of the window it is in
+WINDOWS = [("09:30", "10:30"), ("10:30", "12:00"), ("12:00", "13:30"), ("13:30", "14:30")]
+NO_NEW_ENTRIES = dt.time(13, 30)  # live guidance: entries after this lost money in the backtest
 MIN_BT_TRADES = 30  # a setup/alignment combo needs this many backtest trades to be trusted
 MIN_EDGE_R = 0.03  # ...and at least this average R after costs to make the shortlist
 SETUPS = {
@@ -216,7 +219,7 @@ def simulate(day: pd.DataFrame, plan: dict, cost_pct: float) -> dict | None:
     if risk <= 0:
         return None
     bars = day[day.index.time >= OR_END]
-    entered, fill, exit_px, reason = False, None, None, None
+    entered, fill, exit_px, reason, entry_t = False, None, None, None, None
     for ts, b in bars.iterrows():
         t = ts.time()
         if not entered:
@@ -224,7 +227,7 @@ def simulate(day: pd.DataFrame, plan: dict, cost_pct: float) -> dict | None:
                 return None
             if (side == 1 and b.high >= trig) or (side == -1 and b.low <= trig):
                 fill = max(b.open, trig) if side == 1 else min(b.open, trig)
-                entered = True
+                entered, entry_t = True, t
                 if (side == 1 and b.low <= stop) or (side == -1 and b.high >= stop):
                     exit_px, reason = stop, "stop"
                     break
@@ -252,7 +255,7 @@ def simulate(day: pd.DataFrame, plan: dict, cost_pct: float) -> dict | None:
         exit_px, reason = float(bars.close.iloc[-1]), "time"
     ret = side * (exit_px / fill - 1) * 100 - cost_pct
     return {"fill": fill, "exit": exit_px, "reason": reason, "ret_pct": ret,
-            "r": ret / 100 * fill / risk}
+            "r": ret / 100 * fill / risk, "entry_time": entry_t.strftime("%H:%M")}
 
 
 def intraday_status(day: pd.DataFrame, plan: dict, cost_pct: float
@@ -288,6 +291,15 @@ def opening_moves(days_by_sym: dict, prev_close: dict, day: dt.date) -> dict[str
 
 
 # ------------------------------------------------------------------ backtest
+def window_of(t: dt.time | str) -> str | None:
+    """Label of the entry window containing time `t` ("09:30-10:30" ...), None outside."""
+    hhmm = t if isinstance(t, str) else t.strftime("%H:%M")
+    for a, b in WINDOWS:
+        if a <= hhmm < b:
+            return f"{a}-{b}"
+    return None
+
+
 def stats(rows: list[dict]) -> dict[str, Any]:
     if not rows:
         return {"trades": 0}
@@ -360,7 +372,48 @@ def backtest(bars: dict[str, pd.DataFrame], daily: dict[str, pd.DataFrame],
         }
     out["all"] = {"all": stats(trades), "aligned": stats([x for x in trades if x["aligned"]]),
                   "not_aligned": stats([x for x in trades if not x["aligned"]])}
+    labels = [f"{a}-{b}" for a, b in WINDOWS]
+    for x in trades:
+        x["window"] = window_of(x["entry_time"])
+
+    def by_window(rows: list[dict]) -> dict[str, dict]:
+        return {al: {w: stats([x for x in rows if x["aligned"] == (al == "aligned")
+                               and x["window"] == w]) for w in labels}
+                for al in ("aligned", "not_aligned")}
+
+    out["windows"] = labels
+    out["by_window"] = {"all": by_window(trades),
+                        **{k: by_window([x for x in trades if x["setup"] == k]) for k in SETUPS}}
     return out
+
+
+def edge_for(bt: dict | None, setup: str, aligned: bool, window: str | None
+             ) -> tuple[float | None, dict, str]:
+    """Backtest edge for a live trade entered now: the setup's own record in this time window
+    if it has enough trades, else all setups pooled in this window. Returns (avg R or None,
+    stats, basis)."""
+    if not bt or window is None or "by_window" not in bt:
+        return None, {}, "none"
+    al = "aligned" if aligned else "not_aligned"
+    own = bt["by_window"].get(setup, {}).get(al, {}).get(window, {})
+    if own.get("trades", 0) >= MIN_BT_TRADES:
+        return own.get("avg_r"), own, "setup"
+    pooled = bt["by_window"]["all"][al].get(window, {})
+    if pooled.get("trades", 0) >= MIN_BT_TRADES:
+        return pooled.get("avg_r"), pooled, "all setups"
+    return None, own or pooled, "too few trades"
+
+
+def phase_of(t: dt.time) -> str:
+    """Where the session is: opening (before 09:30), entries, manage (no new entries),
+    closed (after the 15:15 exit)."""
+    if t < OR_END:
+        return "opening"
+    if t < NO_NEW_ENTRIES:
+        return "entries"
+    if t < EXIT_AT:
+        return "manage"
+    return "closed"
 
 
 # ------------------------------------------------------------------ plan (evening) + morning
@@ -451,6 +504,10 @@ def morning_update(plan: dict, bars_today: dict[str, pd.DataFrame], bt: dict | N
     nop = opening(nd)
     if nop is None:
         return None
+    # the last bar is labelled with its start; data runs to 5 minutes later
+    now_dt = (nd.index[-1] + pd.Timedelta(minutes=5)).tz_localize(None).to_pydatetime()
+    phase = phase_of(now_dt.time())
+    window_now = window_of(now_dt.time())
     nifty_days = daily_from_intraday(nb)
     nifty_prev = nifty_days.close[nifty_days.index < today]
     pdc_n = float(nifty_prev.iloc[-1]) if len(nifty_prev) else plan["market"]["close"]
@@ -501,41 +558,77 @@ def morning_update(plan: dict, bars_today: dict[str, pd.DataFrame], bt: dict | N
             plans.append((plan_t, aligned, st, edge))
         if not plans:
             continue
-        # one row per stock: the levels of the setup with the best backtest edge; every
-        # setup that agrees is listed (confluence)
-        plan_t, aligned, st, edge = max(plans, key=lambda x: (x[3] is not None, x[3] or 0))
+        # one row per stock. If a setup already triggered, that is the trade; otherwise
+        # the waiting setup with the best edge for *this* time of day. Every agreeing setup
+        # is listed (confluence).
+        rows = []
+        for plan_t, aligned, _st, _edge in plans:
+            status, fill, exit_px = intraday_status(d, plan_t, cost_pct)
+            entered_t = None
+            if fill is not None:
+                res = simulate(d, plan_t, cost_pct)
+                entered_t = res["entry_time"] if res else None
+            win = window_of(entered_t) if entered_t else window_now
+            edge, st, basis = edge_for(bt, plan_t["setup"], aligned, win)
+            rows.append((plan_t, aligned, status, fill, exit_px, entered_t, win, edge, st, basis))
+        trig_rows = [r for r in rows if r[3] is not None]
+        if trig_rows:
+            # the first setup to trigger; ties (same bar) go to the better edge
+            pick = min(trig_rows, key=lambda r: (r[5] or "99", -(r[7] if r[7] is not None
+                                                                 else -9)))
+        else:
+            pick = max(rows, key=lambda r: (r[7] is not None, r[7] or -9))
+        plan_t, aligned, status, fill, exit_px, entered_t, win, edge, st, basis = pick
         side = plan_t["side"]
-        agree = sorted({x[0]["setup"] for x in plans})
-        status, fill, exit_px = intraday_status(d, plan_t, cost_pct)
+        agree = sorted({r[0]["setup"] for r in rows})
+        risk = abs(plan_t["trigger"] - plan_t["stop"])
+        pnl_r = None
+        if fill is not None:
+            px = exit_px if exit_px is not None else last
+            pnl_r = round((side * (px / fill - 1) * 100 - cost_pct) / 100 * fill / risk, 2)
         score = (2 if aligned else 0) + (1 if w["sector_supports"] else 0) \
             + (edge or 0) * 10 + 0.5 * (len(agree) - 1)
-        risk_pct = abs(plan_t["trigger"] - plan_t["stop"]) / plan_t["trigger"] * 100
+        to_trigger = (plan_t["trigger"] / last - 1) * 100 * side
+        late = entered_t is not None and entered_t >= NO_NEW_ENTRIES.strftime("%H:%M")
         picks.append({
             "symbol": s, "name": w["name"], "sector": w["sector"],
             "setup": plan_t["setup"], "setup_name": SETUPS[plan_t["setup"]]["name"],
             "setups": agree, "side": "long" if side == 1 else "short",
             "trigger": round(plan_t["trigger"], 2), "stop": round(plan_t["stop"], 2),
-            "target": round(plan_t["target"], 2), "risk_pct": round(risk_pct, 2),
-            "last": round(last, 2), "gap_pct": round((op["open"] / prev["close"] - 1) * 100, 2),
+            "target": round(plan_t["target"], 2),
+            "risk_pct": round(risk / plan_t["trigger"] * 100, 2),
+            "last": round(last, 2), "to_trigger_pct": round(to_trigger, 2),
+            "gap_pct": round((op["open"] / prev["close"] - 1) * 100, 2),
             "or_high": round(op["or_high"], 2), "or_low": round(op["or_low"], 2),
             "aligned": aligned, "sector_move_pct": sm, "sector_supports": w["sector_supports"],
-            "status": status, "fill": fill, "exit": exit_px,
-            "backtest": st or None, "edge_ok": edge is not None and edge >= MIN_EDGE_R,
-            "score": round(score, 2),
+            "status": status, "fill": fill, "exit": exit_px, "entry_time": entered_t,
+            "pnl_r": pnl_r, "window": win,
+            "after_cutoff": late, "backtest": st or None, "edge_basis": basis,
+            "edge_ok": edge is not None and edge >= MIN_EDGE_R, "score": round(score, 2),
         })
-    order = {"waiting": 0, "open": 1, "target hit": 2, "stopped out": 3, "closed": 4,
-             "no entry": 5}
-    picks.sort(key=lambda x: (order.get(x["status"], 9), -x["score"]))
-    short = [x for x in picks if x["edge_ok"]]
-    others = [x for x in picks if not x["edge_ok"]]
+    picks.sort(key=lambda x: -x["score"])
+    waiting = [x for x in picks if x["status"] == "waiting"]
+    live = phase == "entries"
+    short = [x for x in waiting if x["edge_ok"]] if live else []
+    others = [x for x in waiting if not x["edge_ok"]] if live else []
+    triggered = sorted((x for x in picks if x["fill"] is not None),
+                       key=lambda x: (x["status"] != "open", x["entry_time"] or ""))
+
+    def mins(t: dt.time) -> int:
+        """Minutes from the data time to `t` today (0 once passed)."""
+        return max(0, int((dt.datetime.combine(today, t) - now_dt).total_seconds() // 60))
+
     return {"date": str(today), "as_of": nd.index[-1].strftime("%H:%M IST"),
+            "phase": phase, "window": window_now,
+            "minutes_to_cutoff": mins(NO_NEW_ENTRIES), "minutes_to_exit": mins(EXIT_AT),
+            "no_new_entries_after": NO_NEW_ENTRIES.strftime("%H:%M"),
             "nifty": {"open": round(nop["open"], 2), "gap_pct": round((nop["open"] / pdc_n - 1)
                                                                       * 100, 2),
                       "move_930_pct": round(nifty_930, 2), "move_now_pct": round(nifty_move, 2),
                       "or_high": round(nop["or_high"], 2), "or_low": round(nop["or_low"], 2),
                       "direction": "up" if nifty_930 > 0 else "down"},
             "sectors": sectors, "shortlist": short[:15], "others": others[:20],
-            "candidates": len(picks), "cost_pct": cost_pct,
+            "triggered": triggered, "candidates": len(picks), "cost_pct": cost_pct,
             "prev_session": str(max((d for d in daily_from_intraday(nb).index if d < today),
                                     default=plan["based_on"]))}
 

@@ -216,7 +216,8 @@ export type IntraPick = {
   risk_pct: number; last: number; gap_pct: number; or_high: number; or_low: number;
   aligned: boolean; sector_move_pct: number | null; sector_supports: boolean | null;
   status: string; fill: number | null; exit: number | null; backtest: IntraStats | null;
-  edge_ok: boolean; score: number;
+  edge_ok: boolean; score: number; to_trigger_pct: number; entry_time: string | null;
+  pnl_r: number | null; window: string | null; after_cutoff: boolean; edge_basis: string;
 };
 export type IntraMorning = {
   date: string; as_of: string; prev_session: string;
@@ -224,11 +225,16 @@ export type IntraMorning = {
            or_high: number; or_low: number; direction: "up" | "down" };
   sectors: { sector: string; move_930_pct: number; n: number }[];
   shortlist: IntraPick[]; others: IntraPick[]; candidates: number; cost_pct: number;
+  phase: "opening" | "entries" | "manage" | "closed"; window: string | null;
+  minutes_to_cutoff: number; minutes_to_exit: number; no_new_entries_after: string;
+  triggered: IntraPick[];
 };
 export type IntraBacktest = {
   days: number; start: string; end: string; cost_pct: number;
   setups: Record<string, Record<"all" | "aligned" | "not_aligned" | "long" | "short", IntraStats>>;
   all: Record<"all" | "aligned" | "not_aligned", IntraStats>;
+  windows?: string[];
+  by_window?: Record<string, Record<"aligned" | "not_aligned", Record<string, IntraStats>>>;
 };
 export type Intraday = {
   built: string; mode: "plan" | "morning"; plan_for: string; based_on: string;

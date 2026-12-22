@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { STATIC, clearCache, get, send, type Intraday, type Job, type Summary } from "../api";
 
 /** GitHub repo behind a github.io site: https://<owner>.github.io/<repo>/ */
@@ -14,71 +14,183 @@ function repoFromLocation(): { owner: string; repo: string } | null {
   return repo ? { owner: host.split(".")[0], repo } : null;
 }
 
+const TOKEN_KEY = "gh-refresh-token";
+const RUN_KEY = "gh-refresh-run"; // {id, started} of a run this browser started
+const WORKFLOW = "refresh-site.yml";
+
+type RunState = { id?: number; started: number; status: string; step?: string; conclusion?: string | null; url?: string };
+
+async function gh<T>(token: string, path: string, init?: RequestInit): Promise<T> {
+  const r = await fetch(`https://api.github.com/${path}`, {
+    ...init,
+    headers: { Accept: "application/vnd.github+json", Authorization: `Bearer ${token}`, "X-GitHub-Api-Version": "2022-11-28", ...(init?.headers ?? {}) },
+  });
+  if (r.status === 401) throw new Error("GitHub rejected the token (expired or wrong). Remove it and add a new one.");
+  if (r.status === 403 || r.status === 404) throw new Error("The token can't run this repo's workflows. It needs access to this repository with Actions: Read and write.");
+  if (!r.ok) throw new Error(`GitHub error ${r.status}`);
+  return (r.status === 204 ? null : await r.json()) as T;
+}
+
 export default function RefreshButton() {
   const [open, setOpen] = useState(false);
   const [built, setBuilt] = useState<string | null>(null);
   const [builtDay, setBuiltDay] = useState<string | null>(null);
   const [job, setJob] = useState<Job | null>(null);
   const [err, setErr] = useState<string | null>(null);
+  const [token, setToken] = useState<string>(() => localStorage.getItem(TOKEN_KEY) ?? "");
+  const [draft, setDraft] = useState("");
+  const [force, setForce] = useState(false);
+  const [run, setRun] = useState<RunState | null>(() => {
+    try { return JSON.parse(localStorage.getItem(RUN_KEY) || "null"); } catch { return null; }
+  });
+  const [now, setNow] = useState(Date.now());
   const box = useRef<HTMLDivElement>(null);
+  const repo = STATIC ? repoFromLocation() : null;
 
   useEffect(() => {
     if (!open) return;
     get<Summary>("summary", true).then((s) => setBuilt(s.built)).catch(() => {});
-    get<Intraday>("intraday", true).then((d) => setBuiltDay(d.built + (d.morning ? ` (morning update ${d.morning.as_of})` : " (plan)"))).catch(() => {});
+    get<Intraday>("intraday", true).then((d) => setBuiltDay(d.built + (d.morning ? ` (live update ${d.morning.as_of})` : " (plan)"))).catch(() => {});
   }, [open]);
   useEffect(() => {
     const close = (e: MouseEvent) => { if (box.current && !box.current.contains(e.target as Node)) setOpen(false); };
     document.addEventListener("mousedown", close);
     return () => document.removeEventListener("mousedown", close);
   }, []);
+
+  const reload = () => { clearCache(); window.location.reload(); };
+  const saveRun = (r: RunState | null) => {
+    setRun(r);
+    if (r) localStorage.setItem(RUN_KEY, JSON.stringify(r)); else localStorage.removeItem(RUN_KEY);
+  };
+
+  // ---- full app (docker compose): run jobs on the backend
   useEffect(() => {
     if (!job || job.status !== "running") return;
     const t = setInterval(async () => {
       const j = await get<Job>(`jobs/${job.id}`, true).catch(() => null);
       if (j && j.status !== "running") {
         setJob(j);
-        if (j.status === "done") { clearCache(); window.location.reload(); }
+        if (j.status === "done") reload();
         else setErr(j.error ?? "failed");
       }
     }, 3000);
     return () => clearInterval(t);
   }, [job]);
-
-  const reload = () => { clearCache(); window.location.reload(); };
-  const repo = STATIC ? repoFromLocation() : null;
-  const runUrl = repo ? `https://github.com/${repo.owner}/${repo.repo}/actions/workflows/refresh-site.yml` : null;
   const start = async (path: string) => {
     setErr(null);
-    try { setJob(await send<Job>("POST", path)); } catch (e) { setErr(String((e as Error).message)); }
+    try { setJob(await send<Job>("POST", path)); } catch (e) { setErr((e as Error).message); }
   };
-  const busy = job?.status === "running";
+
+  // ---- website: start the GitHub Actions refresh and follow it
+  const poll = useCallback(async () => {
+    if (!run || !repo || !token || run.conclusion !== undefined) return;
+    try {
+      const base = `repos/${repo.owner}/${repo.repo}/actions`;
+      let id = run.id;
+      let r: { id: number; status: string; conclusion: string | null; html_url: string; created_at: string } | undefined;
+      if (!id) {
+        const list = await gh<{ workflow_runs: typeof r[] }>(token, `${base}/workflows/${WORKFLOW}/runs?event=workflow_dispatch&per_page=5`);
+        r = list.workflow_runs.find((x) => x && Date.parse(x.created_at) >= run.started - 60_000);
+        if (!r) return; // GitHub takes a few seconds to list a new run
+        id = r.id;
+      } else {
+        r = await gh(token, `${base}/runs/${id}`);
+      }
+      if (!r) return;
+      let step: string | undefined;
+      if (r.status !== "completed") {
+        const jobs = await gh<{ jobs: { name: string; status: string; steps?: { name: string; status: string }[] }[] }>(token, `${base}/runs/${id}/jobs`);
+        const j = jobs.jobs.find((x) => x.status === "in_progress");
+        step = j ? `${j.name === "deploy" ? "Publishing" : ""} ${j.steps?.find((s) => s.status === "in_progress")?.name ?? ""}`.trim() : undefined;
+      }
+      const next: RunState = { ...run, id, status: r.status, step, url: r.html_url, conclusion: r.status === "completed" ? r.conclusion : undefined };
+      saveRun(next);
+      if (next.conclusion === "success") setTimeout(() => { saveRun(null); reload(); }, 20_000); // let Pages publish
+    } catch (e) { setErr((e as Error).message); }
+  }, [run, repo, token]);
+  useEffect(() => {
+    if (!run || run.conclusion !== undefined) return;
+    poll();
+    const t = setInterval(poll, 10_000);
+    const c = setInterval(() => setNow(Date.now()), 1000);
+    return () => { clearInterval(t); clearInterval(c); };
+  }, [run?.id, run?.started, run?.conclusion, poll]);
+
+  const refreshAll = async () => {
+    if (!repo || !token) return;
+    setErr(null);
+    try {
+      const info = await gh<{ default_branch: string }>(token, `repos/${repo.owner}/${repo.repo}`);
+      await gh(token, `repos/${repo.owner}/${repo.repo}/actions/workflows/${WORKFLOW}/dispatches`, {
+        method: "POST", body: JSON.stringify({ ref: info.default_branch, inputs: { backtest: force ? "force" : "auto" } }),
+      });
+      saveRun({ started: Date.now(), status: "starting" });
+    } catch (e) { setErr((e as Error).message); }
+  };
+  const saveToken = () => {
+    const t = draft.trim();
+    if (!t) return;
+    localStorage.setItem(TOKEN_KEY, t);
+    setToken(t); setDraft("");
+  };
+  const removeToken = () => { localStorage.removeItem(TOKEN_KEY); setToken(""); saveRun(null); };
+
+  const running = (job?.status === "running") || (!!run && run.conclusion === undefined);
+  const mins = run ? Math.floor((now - run.started) / 60000) : 0;
+  const secs = run ? Math.floor(((now - run.started) / 1000) % 60) : 0;
+  const runUrl = repo ? `https://github.com/${repo.owner}/${repo.repo}/actions/workflows/${WORKFLOW}` : null;
+  const tokenUrl = "https://github.com/settings/personal-access-tokens/new";
 
   return (
     <div className="relative ml-auto shrink-0 sm:order-last" ref={box}>
       <button className="btn !px-2.5 !py-1 text-xs" onClick={() => setOpen(!open)} aria-expanded={open}>
-        <span className={busy ? "inline-block animate-spin" : ""}>⟳</span> Refresh
+        <span className={running ? "inline-block animate-spin" : ""}>⟳</span> {running ? "Refreshing…" : "Refresh"}
       </button>
       {open && (
-        <div className="card absolute right-0 z-30 mt-2 w-72 space-y-2 !p-3 text-xs shadow-lg">
+        <div className="card absolute right-0 z-30 mt-2 w-80 max-w-[calc(100vw-1.5rem)] space-y-2 !p-3 text-xs shadow-lg">
           <div className="muted">Swing scan built {built ?? "…"}<br />Day trading built {builtDay ?? "…"}</div>
-          {STATIC ? (
+          {!STATIC ? (
             <>
-              <p>The site rebuilds automatically on weekdays at <b>09:35</b> (day-trading update) and <b>16:35 IST</b> (after the close). To rebuild now:</p>
-              <ol className="list-decimal space-y-1 pl-4">
-                <li>{runUrl ? <a className="font-medium text-indigo-600 underline dark:text-indigo-400" href={runUrl} target="_blank" rel="noreferrer">Open the refresh job on GitHub</a> : "Open the repo's Actions tab → Refresh site"} and tap <b>Run workflow</b> → <b>Run workflow</b> (needs your GitHub login).</li>
-                <li>Wait for the green ✓ (about 5–10 minutes), then tap Reload.</li>
-              </ol>
-              <button className="btn-ghost w-full justify-center" onClick={reload}>Reload latest data</button>
+              <button className="btn w-full justify-center" disabled={running} onClick={() => start("scan")}>Refresh everything (prices, scan, day trading)</button>
+              <button className="btn-ghost w-full justify-center" disabled={running} onClick={() => start("intraday/refresh")}>Day-trading update only (fast)</button>
+              {running && <div className="muted">Running {job?.kind}… the page reloads when it's done.</div>}
+            </>
+          ) : !repo ? (
+            <p>Refresh works on the GitHub Pages site (…github.io/&lt;repo&gt;).</p>
+          ) : run ? (
+            <div className="space-y-1.5">
+              <div className="font-medium">
+                {run.conclusion === undefined ? <>Refreshing everything… {mins}:{String(secs).padStart(2, "0")}</> :
+                  run.conclusion === "success" ? <span className="pos">Done. Loading the new data…</span> :
+                  <span className="neg">The refresh {run.conclusion ?? "stopped"}.</span>}
+              </div>
+              {run.conclusion === undefined && <div className="muted">{run.status === "starting" ? "Starting on GitHub…" : run.status === "queued" ? "Queued on GitHub…" : run.step || "Running…"} Usually 5–10 minutes ({force ? "15–20 with backtests" : "longer if the weekly backtests are due"}). You can close this; progress continues.</div>}
+              {run.url && <a className="text-indigo-600 underline dark:text-indigo-400" href={run.url} target="_blank" rel="noreferrer">See it on GitHub</a>}
+              {run.conclusion !== undefined && run.conclusion !== "success" && <button className="btn-ghost w-full justify-center" onClick={() => saveRun(null)}>OK</button>}
+            </div>
+          ) : token ? (
+            <>
+              <button className="btn w-full justify-center" onClick={refreshAll}>Refresh everything now</button>
+              <div className="muted">Downloads the latest prices, re-runs the swing scan, top picks and day-trading update, and republishes the site. 5–10 minutes.</div>
+              <label className="flex items-center gap-1.5"><input type="checkbox" checked={force} onChange={(e) => setForce(e.target.checked)} /> Also re-run all backtests (+10 minutes)</label>
+              <button className="muted underline" onClick={removeToken}>Remove the GitHub token from this browser</button>
             </>
           ) : (
             <>
-              <button className="btn w-full justify-center" disabled={busy} onClick={() => start("intraday/refresh")}>Day-trading update (fast)</button>
-              <button className="btn-ghost w-full justify-center" disabled={busy} onClick={() => start("scan")}>Full refresh: prices, scan, day trading</button>
-              {busy && <div className="muted">Running {job?.kind}… the page reloads when it's done.</div>}
-              <button className="btn-ghost w-full justify-center" onClick={reload}>Reload</button>
+              <div className="font-medium">One-tap refresh: one-time setup on this device</div>
+              <ol className="list-decimal space-y-1 pl-4">
+                <li><a className="text-indigo-600 underline dark:text-indigo-400" href={tokenUrl} target="_blank" rel="noreferrer">Create a fine-grained GitHub token</a>: any name, expiry up to you; <b>Repository access</b> → Only select repositories → <b>{repo.repo}</b>; <b>Permissions</b> → Actions → <b>Read and write</b>. Nothing else.</li>
+                <li>Paste it here. It stays in this browser only (not in the site or the repo).</li>
+              </ol>
+              <div className="flex gap-1">
+                <input className="min-w-0 flex-1 rounded border border-slate-300 bg-transparent px-2 py-1 dark:border-slate-700" type="password" placeholder="github_pat_…" value={draft} onChange={(e) => setDraft(e.target.value)} />
+                <button className="btn !py-1" onClick={saveToken} disabled={!draft.trim()}>Save</button>
+              </div>
+              <div className="muted">Without a token: {runUrl && <a className="underline" href={runUrl} target="_blank" rel="noreferrer">open the job on GitHub</a>} → Run workflow, then Reload when it's done.</div>
             </>
           )}
+          <button className="btn-ghost w-full justify-center" onClick={reload}>Reload latest data</button>
           {err && <div className="neg">{err}</div>}
         </div>
       )}
