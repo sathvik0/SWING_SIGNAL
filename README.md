@@ -131,6 +131,7 @@ and re-run weekly (or `python -m backend.backtest.report --force`).
 | 7 | `inside_bar_nr7` | trend | 15 | `gap_down_reclaim` | mean reversion |
 | 8 | `macd_cross` | trend | 16 | `darvas_box` | trend |
 |   |   |   | 17 | `claude_strategy` | mean reversion |
+|   |   |   | 18 | `supertrend` | trend |
 
 **17. Claude_Strategy** (leader pullback) was designed from the backtests of 1–16: buy a
 sharp 2–3 day dip only in stocks already ≥ 15% above their 200 DMA, volatile (ATR ≥ 3%)
@@ -138,6 +139,12 @@ and in the top 40% for relative strength, in a healthy market; exit on the first
 above the 5 DMA. Highest profit factor and best return per unit of drawdown of all 17
 over the full period; its edge also shrank after 2023. Research record:
 [docs/CLAUDE_STRATEGY.md](docs/CLAUDE_STRATEGY.md).
+
+**18. Supertrend flip**: Supertrend(10, 3) (TradingView's formula: ATR bands around the
+bar midpoint that flip when the close crosses them) turns up while the stock is above its
+200 DMA. Buy-stop above the signal day's high; the Supertrend line is the stop and trails
+the trend; 50% is booked at 2R. The indicator is also available as
+`indicators.supertrend()`.
 
 Parameters for each are in `config.yaml` under `strategies:` (add `enabled: false` to
 switch one off).
@@ -196,7 +203,7 @@ Build the static site locally: `python -m backend.pipeline && scripts/build_stat
 ```
 backend/
   data/        providers (yfinance; Kite/Upstox pluggable), SQLite store, updater, cleaning
-  indicators/  EMA, SMA, RSI, ATR, MACD, Bollinger, IBS, volume, RS (TradingView conventions)
+  indicators/  EMA, SMA, RSI, ATR, MACD, Bollinger, IBS, Supertrend, volume, RS (TradingView conventions)
   strategies/  one file per strategy + framework, filters, runner
   backtest/    engine (fills/exits), metrics, portfolio, reports, walk-forward, Monte Carlo
   stats/       historical hit rate

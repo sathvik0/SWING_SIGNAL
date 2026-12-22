@@ -107,6 +107,48 @@ def atr_pct(high: pd.Series, low: pd.Series, close: pd.Series, n: int = 14) -> p
     return atr(high, low, close, n) / close * 100
 
 
+def supertrend(high: pd.Series, low: pd.Series, close: pd.Series, n: int = 10,
+               mult: float = 3.0) -> pd.DataFrame:
+    """Supertrend, same rules as TradingView's ta.supertrend (ATR = Wilder's RMA).
+
+    Bands around hl2 = (high + low) / 2:
+      upper = hl2 + mult x ATR, kept from yesterday unless it falls or the previous close
+              broke above it;
+      lower = hl2 - mult x ATR, kept from yesterday unless it rises or the previous close
+              broke below it.
+    Trend flips to up when the close crosses above the upper band and to down when it
+    crosses below the lower band. `line` is the lower band in an uptrend (support / stop)
+    and the upper band in a downtrend. `direction`: 1 = up, -1 = down, 0 = warming up.
+    Each value uses bars up to that day only.
+    """
+    _check_n(n)
+    a = atr(high, low, close, n).to_numpy()
+    hl2 = ((high + low) / 2).to_numpy()
+    c = close.to_numpy()
+    up_b, lo_b = hl2 + mult * a, hl2 - mult * a
+    m = len(c)
+    fu, fl = np.full(m, np.nan), np.full(m, np.nan)
+    d = np.zeros(m, dtype=int)
+    line = np.full(m, np.nan)
+    started = False
+    for i in range(m):
+        if np.isnan(a[i]):
+            continue
+        if not started:  # first bar with an ATR: start in a downtrend, like TradingView
+            fu[i], fl[i], d[i], line[i] = up_b[i], lo_b[i], -1, up_b[i]
+            started = True
+            continue
+        fl[i] = lo_b[i] if (lo_b[i] > fl[i - 1] or c[i - 1] < fl[i - 1]) else fl[i - 1]
+        fu[i] = up_b[i] if (up_b[i] < fu[i - 1] or c[i - 1] > fu[i - 1]) else fu[i - 1]
+        if d[i - 1] == -1:
+            d[i] = 1 if c[i] > fu[i] else -1
+        else:
+            d[i] = -1 if c[i] < fl[i] else 1
+        line[i] = fl[i] if d[i] == 1 else fu[i]
+    idx = close.index
+    return pd.DataFrame({"line": line, "direction": d, "upper": fu, "lower": fl}, index=idx)
+
+
 def bollinger(close: pd.Series, n: int = 20, k: float = 2.0) -> pd.DataFrame:
     """Columns: mid, upper, lower, pct_b, bandwidth (= (upper-lower)/mid)."""
     mid = sma(close, n)
