@@ -48,6 +48,7 @@ class BacktestConfig(BaseModel):
     max_concurrent_positions: int = 10
     in_sample_pct: float = 70.0
     oos_degradation_flag_pct: float = 50.0
+    intraday_cost_pct: float = 0.1  # round trip for day trades: brokerage, STT, charges, slippage
 
 
 class ScheduleConfig(BaseModel):

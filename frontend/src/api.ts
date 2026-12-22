@@ -10,6 +10,7 @@ const STATIC_FILES: Record<string, string> = {
   picks: "picks.json",
   stocks: "stocks.json",
   ml: "ml.json",
+  intraday: "intraday.json",
 };
 
 function url(path: string): string {
@@ -192,4 +193,54 @@ export type StockDetail = {
 export type Job = {
   id: string; kind: string; status: "running" | "done" | "error"; started: string;
   finished?: string; result: unknown; error: string | null; strategy?: string;
+};
+
+// ------------------------------------------------------------------ day trading
+export type IntraStats = {
+  trades: number; win_rate?: number; avg_r?: number; avg_ret_pct?: number;
+  profit_factor?: number | null; target_rate?: number;
+};
+export type IntraLevels = {
+  pdh: number; pdl: number; pdc: number; pivot: number; tc: number; bc: number;
+  width_pct: number; r1: number; s1: number;
+};
+export type IntraWatch = {
+  symbol: string; name: string | null; sector: string; sector_rank: number | null;
+  sector_of: number | null; sector_supports: boolean | null; side: 1 | -1; trend: string;
+  setups: string[]; nr7: boolean; inside: boolean; atr_pct: number; rs6: number | null;
+  levels: IntraLevels;
+};
+export type IntraPick = {
+  symbol: string; name: string | null; sector: string; setup: string; setup_name: string;
+  setups: string[]; side: "long" | "short"; trigger: number; stop: number; target: number;
+  risk_pct: number; last: number; gap_pct: number; or_high: number; or_low: number;
+  aligned: boolean; sector_move_pct: number | null; sector_supports: boolean | null;
+  status: string; fill: number | null; exit: number | null; backtest: IntraStats | null;
+  edge_ok: boolean; score: number; to_trigger_pct: number; entry_time: string | null;
+  pnl_r: number | null; window: string | null; after_cutoff: boolean; edge_basis: string;
+};
+export type IntraMorning = {
+  date: string; as_of: string; prev_session: string;
+  nifty: { open: number; gap_pct: number; move_930_pct: number; move_now_pct: number;
+           or_high: number; or_low: number; direction: "up" | "down" };
+  sectors: { sector: string; move_930_pct: number; n: number }[];
+  shortlist: IntraPick[]; others: IntraPick[]; candidates: number; cost_pct: number;
+  phase: "opening" | "entries" | "manage" | "closed"; window: string | null;
+  minutes_to_cutoff: number; minutes_to_exit: number; no_new_entries_after: string;
+  triggered: IntraPick[];
+};
+export type IntraBacktest = {
+  days: number; start: string; end: string; cost_pct: number;
+  setups: Record<string, Record<"all" | "aligned" | "not_aligned" | "long" | "short", IntraStats>>;
+  all: Record<"all" | "aligned" | "not_aligned", IntraStats>;
+  windows?: string[];
+  by_window?: Record<string, Record<"aligned" | "not_aligned", Record<string, IntraStats>>>;
+};
+export type Intraday = {
+  built: string; mode: "plan" | "morning"; plan_for: string; based_on: string;
+  market: { date: string; close: number; chg_pct: number; chg_5d_pct: number; vs_sma20: number;
+            vs_sma50: number; vs_sma200: number; bias: "bullish" | "bearish" | "mixed"; score: number };
+  watchlist: IntraWatch[]; universe: string; morning: IntraMorning | null;
+  backtest: IntraBacktest | null; setups: Record<string, { name: string; rule: string }>;
+  params: Record<string, number>;
 };

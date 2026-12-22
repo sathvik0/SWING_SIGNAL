@@ -1,15 +1,18 @@
-# Daily refresh of the website (GitHub Pages): prices -> backtests (weekly) -> scan ->
-# hit rates -> top picks -> optional AI commentary -> static React site.
+# Refresh of the website (GitHub Pages): prices -> backtests (weekly) -> scan ->
+# hit rates -> top picks -> optional AI commentary -> day-trading section -> static site.
 #
-# Runs every weekday after the NSE close, on demand ("Run workflow" on the Actions tab),
-# and when the code or config changes on master.
+# Runs every weekday at 09:35 IST (day-trading morning update: opening range, Nifty and
+# sector moves, intraday shortlist) and 16:35 IST (after the close: swing scan and the
+# next session's day-trading plan), on demand ("Run workflow" on the Actions tab, or the
+# Refresh button on the site), and when the code or config changes on master.
 # Needs: Settings -> Pages -> Source = "GitHub Actions".
 # Optional: repository secret ANTHROPIC_API_KEY turns on the AI commentary.
 name: Refresh site
 
 on:
   schedule:
-    - cron: "5 11 * * 1-5" # 16:35 IST, Mon-Fri (GitHub may start it a few minutes late)
+    - cron: "5 4 * * 1-5" # 09:35 IST, Mon-Fri: day-trading morning update
+    - cron: "5 11 * * 1-5" # 16:35 IST, Mon-Fri (GitHub may start either a few minutes late)
   workflow_dispatch:
     inputs:
       backtest:
@@ -72,6 +75,7 @@ jobs:
           path: |
             data/swing.db*
             data/backtests
+            data/intraday
           key: swing-data-${{ github.run_id }}
           restore-keys: swing-data-
 
@@ -81,8 +85,9 @@ jobs:
       - name: Daily pipeline
         env:
           ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
-          BACKTEST: ${{ inputs.backtest || 'auto' }}
-        run: python -m backend.pipeline --backtest "$BACKTEST"
+          # the 09:35 run skips the weekly backtests so the morning update is quick
+          BACKTEST: ${{ inputs.backtest || (github.event.schedule == '5 4 * * 1-5' && 'skip' || 'auto') }}
+        run: python -m backend.pipeline --backtest "$BACKTEST" --intraday auto
 
       - name: Save data cache
         if: success()
@@ -91,6 +96,7 @@ jobs:
           path: |
             data/swing.db*
             data/backtests
+            data/intraday
           key: swing-data-${{ github.run_id }}
 
       - name: Build site

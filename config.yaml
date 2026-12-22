@@ -33,6 +33,7 @@ backtest:
   max_concurrent_positions: 10
   in_sample_pct: 70
   oos_degradation_flag_pct: 50  # flag if OOS expectancy falls more than this vs IS
+  intraday_cost_pct: 0.1        # day trades, round trip: brokerage + STT + charges + slippage
 
 schedule:
   eod_time: "16:30"
@@ -71,3 +72,10 @@ strategies:
     max_cum_rsi: 20             # RSI(2) today + yesterday below this
     disaster_atr: 3.0
     time_stop_days: 10
+  supertrend:                   # 18. Supertrend flip (trend)
+    atr_period: 10
+    multiplier: 3.0
+    entry_buffer_pct: 0.1       # buy-stop this % above the signal day's high
+    stop_buffer_pct: 0.1        # stop this % below the Supertrend line
+    target1_r: 2.0              # book 50% here; the rest trails the Supertrend line
+    max_risk_pct: 15.0          # skip if the line is more than this % below the entry
