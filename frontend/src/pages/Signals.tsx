@@ -1,8 +1,9 @@
 import { Fragment, useMemo, useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
-import type { Signal, StrategyCard } from "../api";
+import type { Pick, Signal, StrategyCard } from "../api";
+import { Cell, SwingCard } from "../components/Ideas";
 import Levels from "../components/Levels";
-import { CATEGORY_LABEL, ENTRY_LABEL, Loading, inr, num, signed, sizeFor, useData, useSettings, useSort } from "../lib";
+import { CATEGORY_LABEL, ENTRY_LABEL, Loading, day, inr, num, signed, sizeFor, useData, useSettings, useSort } from "../lib";
 
 export default function Signals() {
   const { data, error } = useData<{ date: string; signals: Signal[] }>("signals");
@@ -15,6 +16,9 @@ export default function Signals() {
   const [q, setQ] = useState("");
   const [minHit, setMinHit] = useState(0);
   const [open, setOpen] = useState<string | null>(null);
+  const { data: picks } = useData<{ picks: Pick[] }>("picks");
+  const [view, setView] = useState<"best" | "all">(strategy ? "all" : "best");
+  const [limit, setLimit] = useState(25);
 
   const rows = useMemo(() => (data?.signals ?? []).filter((s) =>
     (!strategy || s.strategy === strategy) && (!cat || s.category === cat) && (!sector || s.sector === sector) &&
@@ -30,9 +34,15 @@ export default function Signals() {
   return (
     <div className="space-y-3">
       <div>
-        <h1 className="text-xl font-semibold">Signals for {data.date}</h1>
-        <p className="muted text-xs">Levels apply to the next session. Quantities use your capital {inr(settings.capital, 0)} and {settings.risk_pct}% risk per trade. Default sort: strategy backtest expectancy (not win rate).</p>
+        <h1 className="text-xl font-semibold">Swing ideas</h1>
+        <p className="mt-1 text-sm">From the {day(data.date)} close, for the next session. Hold for days to weeks.</p>
+        <p className="muted text-xs">Quantities use {inr(settings.capital, 0)} capital and {settings.risk_pct}% risk per trade.</p>
       </div>
+      <div className="flex gap-1">
+        <button className={`chip ${view === "best" ? "chip-on" : ""}`} onClick={() => setView("best")}>Best {picks?.picks.length ?? 10}</button>
+        <button className={`chip ${view === "all" ? "chip-on" : ""}`} onClick={() => setView("all")}>All {data.signals.length} signals</button>
+      </div>
+      {view === "best" ? (!picks ? <Loading /> : <div className="grid items-start gap-2 lg:grid-cols-2">{picks.picks.map((x) => <SwingCard key={x.symbol} p={x} />)}</div>) : <>
       <div className="-mx-3 flex gap-1 overflow-x-auto px-3 pb-1 sm:flex-wrap">
         <button className={`chip ${!strategy ? "chip-on" : ""}`} onClick={() => setParams({})}>All ({data.signals.length})</button>
         {st?.strategies.map((x) => (
@@ -53,7 +63,20 @@ export default function Signals() {
         </select>
         <span className="muted self-center text-xs">{sorted.length} shown</span>
       </div>
-      <div className="card overflow-x-auto !p-0">
+      <div className="space-y-2 sm:hidden">
+        {sorted.slice(0, limit).map((s) => {
+          const id = s.ticker + s.strategy, z = sizeFor(s.entry_trigger, s.stop, settings, s.target1, s.target2);
+          return (
+            <div key={id} className="card !p-3">
+              <div className="flex items-baseline gap-2"><Link to={`/stock/${s.ticker}`} className="font-semibold hover:underline">{s.ticker}</Link><span className="muted truncate text-xs">{s.strategy_name}</span></div>
+              <div className="mt-1 grid grid-cols-4 gap-2 text-sm"><Cell label="Entry">{num(s.entry_trigger, 1)}</Cell><Cell label="SL" cls="neg">{num(s.stop, 1)}</Cell><Cell label="Target 1" cls="pos">{num(s.target1, 1)}</Cell><Cell label="Quantity">{z.qty}</Cell></div>
+              <button className="mt-1 text-xs underline" aria-expanded={open === id} onClick={() => setOpen(open === id ? null : id)}>{open === id ? "Less" : "Details"}</button>
+              {open === id && <div className="mt-2 space-y-2 text-sm"><p>{s.rationale}</p><Levels s={s} /></div>}
+            </div>
+          );
+        })}
+      </div>
+      <div className="card hidden overflow-x-auto !p-0 sm:block">
         <table className="tbl">
           <thead><tr>
             <th onClick={() => by("ticker")}>Symbol{mark("ticker")}</th>
@@ -68,7 +91,7 @@ export default function Signals() {
             <th onClick={() => by("sector")}>Sector{mark("sector")}</th>
           </tr></thead>
           <tbody>
-            {sorted.map((s) => {
+            {sorted.slice(0, limit).map((s) => {
               const id = s.ticker + s.strategy;
               const z = sizeFor(s.entry_trigger, s.stop, settings, s.target1, s.target2);
               return (
@@ -102,7 +125,8 @@ export default function Signals() {
           </tbody>
         </table>
       </div>
-      <p className="muted text-xs">* quantity capped at {settings.max_position_pct}% of capital. Mean-reversion T1 is today's estimate of the rule-based exit level; the stop is the 3× ATR disaster stop.</p>
+      {sorted.length > limit && <button className="btn-ghost" onClick={() => setLimit(limit + 50)}>Show more ({sorted.length - limit} left)</button>}
+      <p className="muted text-xs">* quantity capped at {settings.max_position_pct}% of capital. Mean-reversion T1 is today's estimate of the rule-based exit level; the stop is the 3× ATR disaster stop.</p></>}
     </div>
   );
 }

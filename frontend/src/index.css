@@ -7,6 +7,12 @@
   .btn { @apply inline-flex items-center gap-1 rounded-lg bg-indigo-600 px-3 py-1.5 text-sm font-medium text-white hover:bg-indigo-500 disabled:opacity-50; }
   .btn-ghost { @apply inline-flex items-center gap-1 rounded-lg border border-slate-300 px-3 py-1.5 text-sm hover:bg-slate-100 dark:border-slate-700 dark:hover:bg-slate-800; }
   .chip { @apply inline-flex items-center rounded-full border border-slate-300 px-2.5 py-0.5 text-xs whitespace-nowrap dark:border-slate-700; }
+  .tag { @apply inline-flex items-center rounded-md px-2 py-0.5 text-xs font-medium whitespace-nowrap; }
+  .tag-green { @apply inline-flex items-center rounded-md px-2 py-0.5 text-xs font-medium whitespace-nowrap bg-emerald-100 text-emerald-800 dark:bg-emerald-950 dark:text-emerald-200; }
+  .tag-rose { @apply inline-flex items-center rounded-md px-2 py-0.5 text-xs font-medium whitespace-nowrap bg-rose-100 text-rose-800 dark:bg-rose-950 dark:text-rose-200; }
+  .tag-amber { @apply inline-flex items-center rounded-md px-2 py-0.5 text-xs font-medium whitespace-nowrap bg-amber-100 text-amber-900 dark:bg-amber-950 dark:text-amber-200; }
+  .tag-sky { @apply inline-flex items-center rounded-md px-2 py-0.5 text-xs font-medium whitespace-nowrap bg-sky-100 text-sky-800 dark:bg-sky-950 dark:text-sky-200; }
+  .tag-grey { @apply inline-flex items-center rounded-md px-2 py-0.5 text-xs font-medium whitespace-nowrap bg-slate-200 text-slate-700 dark:bg-slate-800 dark:text-slate-300; }
   .chip-on { @apply border-indigo-600 bg-indigo-600 text-white; }
   .input { @apply rounded-lg border border-slate-300 bg-white px-2 py-1.5 text-sm dark:border-slate-700 dark:bg-slate-900; }
   .tbl { @apply w-full text-sm; }

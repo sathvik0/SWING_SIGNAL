@@ -56,11 +56,9 @@ def scan_universe(
         if len(jumps) else {}
 
     # only symbols with a bar on the latest session are scanned
-    last_session = bench.index[-1] if len(bench) else None
-    data = {
-        s: d for s, d in store.load_many(symbols, end=as_of).items()
-        if last_session is not None and d.index[-1] == last_session
-    }
+    frames = {s: d for s, d in store.load_many(symbols, end=as_of).items() if len(d)}
+    last_session = latest_session(frames)
+    data = {s: d for s, d in frames.items() if d.index[-1] == last_session and len(bench)}
     rank3, rank6 = rs_ranks(data, bench)
     results: list[ScanResult] = []
     for sym, df in data.items():
@@ -99,6 +97,14 @@ def scan_universe(
                 )
             )
     return results
+
+
+def latest_session(frames: dict[str, pd.DataFrame]) -> pd.Timestamp | None:
+    """The session most stocks end on. Not the index's last day: Yahoo sometimes has no index
+    bar for a day that every stock has, and the scan would then match nothing."""
+    if not frames:
+        return None
+    return pd.Series([d.index[-1] for d in frames.values()]).mode().iloc[-1]
 
 
 def rs_ranks(data: dict[str, pd.DataFrame], bench: pd.Series) -> tuple[pd.Series, pd.Series]:

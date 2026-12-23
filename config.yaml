@@ -37,6 +37,7 @@ backtest:
 
 schedule:
   eod_time: "16:30"
+  intraday_every_min: 5         # day-trading update + alerts in market hours; 0 = off
   timezone: Asia/Kolkata
 
 llm:

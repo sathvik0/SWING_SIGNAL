@@ -1,10 +1,31 @@
 import { useMemo } from "react";
 import { Link, useParams } from "react-router-dom";
-import type { StockDetail as SD } from "../api";
+import type { Intraday, StockDetail as SD } from "../api";
 import CandleChart, { type Level } from "../components/CandleChart";
+import { IdeaCard } from "../components/Ideas";
 import Levels from "../components/Levels";
 import Stat from "../components/Stat";
-import { CATEGORY_LABEL, Loading, crore, num, pct, signed, tone, useData } from "../lib";
+import { useRefresh } from "../refresh";
+import { today, usable } from "../status";
+import { clock, day, CATEGORY_LABEL, Loading, crore, num, pct, signed, tone, useData } from "../lib";
+
+/** Today's day-trading setups on this stock, kept apart from the swing levels. */
+function DayIdeas({ symbol }: { symbol: string }) {
+  const { data } = useData<Intraday>("intraday");
+  const { now } = useRefresh();
+  const live = data?.live;
+  const rows = live?.ideas.filter((x) => x.symbol === symbol) ?? [];
+  if (!data || !live || !rows.length) return null;
+  const shown = rows.filter((x) => x.state !== "expired" && x.state !== "late");
+  return (
+    <section>
+      <h2 className="font-semibold">Day trading, {live.date === today(now) ? "today" : day(live.date)}</h2>
+      <p className="muted mb-2 text-xs">In and out the same day. Prices to {clock(live.as_of)}. These levels have nothing to do with the swing levels below.</p>
+      {shown.length ? <div className="grid items-start gap-2 lg:grid-cols-2">{shown.map((x) => <IdeaCard key={x.setup} x={x} data={data} stale={!usable(live, now)} />)}</div>
+        : <div className="card !p-3 text-sm">Every setup on this stock was missed or never triggered.</div>}
+    </section>
+  );
+}
 
 export default function StockDetail() {
   const { symbol = "" } = useParams();
@@ -17,7 +38,9 @@ export default function StockDetail() {
     ...(first.target1 ? [{ price: first.target1, label: "T1", color: "#10b981" }] : []),
     ...(first.target2 ? [{ price: first.target2, label: "T2", color: "#059669" }] : []),
   ] : [], [first]);
-  if (!d) return <Loading error={error === "Not found in this snapshot" ? `${symbol} has no signal today, so the snapshot has no page for it. The full app shows every stock.` : error} />;
+  if (!d) return error === "Not found in this snapshot"
+    ? <div className="space-y-4"><h1 className="text-xl font-semibold">{symbol}</h1><DayIdeas symbol={symbol} /><div className="card muted text-sm">No swing strategy picked this stock, so there is no swing page for it.</div></div>
+    : <Loading error={error} />;
   const r = d.row;
   return (
     <div className="space-y-4">
@@ -35,12 +58,15 @@ export default function StockDetail() {
           <Stat label="Turnover" value={crore(r.to)} sub={`${pct(r.hi52, 1)} from 52w high`} />
         </div>
       )}
+      <DayIdeas symbol={d.symbol} />
       <div className="card">
+        <h2 className="mb-2 font-semibold">Swing chart (daily)</h2>
         <CandleChart chart={d.chart} levels={levels} height={380} />
         {first && <div className="muted mt-1 text-xs">Dashed lines: levels of {first.strategy_name}, the firing strategy with the best backtest expectancy.</div>}
       </div>
       <section>
-        <h2 className="mb-2 font-semibold">Qualifies today for {d.signals.length} strateg{d.signals.length === 1 ? "y" : "ies"}</h2>
+        <h2 className="font-semibold">Swing: picked by {d.signals.length} strateg{d.signals.length === 1 ? "y" : "ies"}</h2>
+        <p className="muted mb-2 text-xs">For the next session, held for days to weeks.</p>
         <div className="space-y-2">
           {ordered.map((s) => (
             <div key={s.strategy} className="card space-y-2">

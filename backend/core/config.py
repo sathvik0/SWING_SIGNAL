@@ -54,6 +54,7 @@ class BacktestConfig(BaseModel):
 class ScheduleConfig(BaseModel):
     eod_time: str = "16:30"
     timezone: str = "Asia/Kolkata"
+    intraday_every_min: int = 5  # day-trading update in market hours; 0 = off
 
 
 class LLMConfig(BaseModel):

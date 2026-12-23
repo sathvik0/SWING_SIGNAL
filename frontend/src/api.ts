@@ -54,8 +54,18 @@ export async function send<T>(method: string, path: string, body?: unknown): Pro
   return data as T;
 }
 
+// Pages re-read their data whenever the version changes (after a refresh), without a reload.
+let version = 0;
+const listeners = new Set<() => void>();
+export const dataVersion = {
+  get: () => version,
+  subscribe: (f: () => void) => { listeners.add(f); return () => { listeners.delete(f); }; },
+};
+
 export function clearCache() {
   cache.clear();
+  version += 1;
+  listeners.forEach((f) => f());
 }
 
 // ------------------------------------------------------------------ types
@@ -199,54 +209,44 @@ export type Job = {
 };
 
 // ------------------------------------------------------------------ day trading
+export type Verdict = "promising" | "mixed" | "losing" | "few";
 export type IntraStats = {
-  trades: number; win_rate?: number; avg_r?: number; avg_ret_pct?: number;
-  profit_factor?: number | null; target_rate?: number; t1_rate?: number;
+  trades: number; days: number; verdict: Verdict; win_rate?: number; avg_r?: number; day_avg_r?: number;
+  profit_factor?: number | null; target_rate?: number; worst_r?: number;
+  first_half_r?: number | null; second_half_r?: number | null;
 };
-export type IntraLevels = {
-  pdh: number; pdl: number; pdc: number; pivot: number; tc: number; bc: number;
-  width_pct: number; r1: number; s1: number;
+export type IntraGroup = Record<"all" | "aligned" | "not_aligned" | "long" | "short", IntraStats> & {
+  windows: Record<string, IntraStats>;
+};
+export type IdeaState = "enter" | "wait" | "active" | "target" | "stopped" | "closed" | "late" | "expired";
+export type Idea = {
+  symbol: string; name: string | null; sector: string; setup: string; segment: string;
+  side: "long" | "short"; type: "stop" | "signal"; entry: number; stop: number; target1: number;
+  target: number; risk_pct: number; reward_r: number; last: number; away_pct: number;
+  state: IdeaState; why: string | null; signal_time: string | null; fill: number | null;
+  entry_time: string | null; exit_time: string | null; exit: number | null; t1_time: string | null;
+  pnl_pct: number | null; nifty_move: number | null; sector_move: number | null; aligned: boolean;
+  verdict: Verdict; edge_r: number | null; win_rate: number | null; trades: number; days: number;
+  also: string[]; passes: boolean;
+};
+export type IntraLive = {
+  date: string; as_of: string; data_to: string; phase: "opening" | "entries" | "manage" | "closed";
+  nifty: { last: number; move_pct: number }; sectors: { sector: string; move_pct: number }[];
+  best: string[]; ideas: Idea[]; prev_session: string; plan_stale: boolean;
 };
 export type IntraWatch = {
   symbol: string; name: string | null; sector: string; sector_rank: number | null;
-  sector_of: number | null; sector_supports: boolean | null; side: 1 | -1; trend: string;
-  setups: string[]; nr7: boolean; inside: boolean; atr_pct: number; rs6: number | null;
-  levels: IntraLevels;
-  preopen: { setup: string; entry: number; stop: number; target1: number; target2: number; risk_pct: number } | null;
-};
-export type IntraPick = {
-  symbol: string; name: string | null; sector: string; setup: string; setup_name: string;
-  setups: string[]; side: "long" | "short"; trigger: number; stop: number; target: number;
-  risk_pct: number; last: number; gap_pct: number; or_high: number; or_low: number;
-  target1: number; t1_hit: boolean; t1_time: string | null; exit_time: string | null;
-  aligned: boolean; sector_move_pct: number | null; sector_supports: boolean | null;
-  status: string; fill: number | null; exit: number | null; backtest: IntraStats | null;
-  edge_ok: boolean; score: number; to_trigger_pct: number; entry_time: string | null;
-  pnl_r: number | null; window: string | null; after_cutoff: boolean; edge_basis: string;
-};
-export type IntraMorning = {
-  date: string; as_of: string; prev_session: string;
-  nifty: { open: number; gap_pct: number; move_930_pct: number; move_now_pct: number;
-           or_high: number; or_low: number; direction: "up" | "down" };
-  sectors: { sector: string; move_930_pct: number; n: number }[];
-  shortlist: IntraPick[]; others: IntraPick[]; candidates: number; cost_pct: number;
-  phase: "opening" | "entries" | "manage" | "closed"; window: string | null;
-  minutes_to_cutoff: number; minutes_to_exit: number; no_new_entries_after: string;
-  triggered: IntraPick[]; plan_stale?: boolean;
-};
-export type IntraBacktest = {
-  days: number; start: string; end: string; cost_pct: number;
-  setups: Record<string, Record<"all" | "aligned" | "not_aligned" | "long" | "short", IntraStats>>;
-  all: Record<"all" | "aligned" | "not_aligned", IntraStats>;
-  windows?: string[];
-  by_window?: Record<string, Record<"aligned" | "not_aligned", Record<string, IntraStats>>>;
+  sector_of: number | null; sector_supports: boolean | null; side: "long" | "short"; setups: string[];
+  preopen: { setup: string; entry: number; stop: number; target1: number; target: number } | null;
 };
 export type Intraday = {
-  built: string; mode: "plan" | "morning"; plan_for: string; based_on: string;
-  market: { date: string; close: number; chg_pct: number; chg_5d_pct: number; vs_sma20: number;
-            vs_sma50: number; vs_sma200: number; bias: "bullish" | "bearish" | "mixed"; score: number };
-  watchlist: IntraWatch[]; universe: string; morning: IntraMorning | null;
-  backtest: IntraBacktest | null; setups: Record<string, { name: string; rule: string }>;
+  built: string; mode: "plan" | "morning"; based_on: string;
+  market: { date: string; close: number; chg_pct: number; bias: "bullish" | "bearish" | "mixed" };
+  watchlist: IntraWatch[]; live: IntraLive | null;
+  backtest: { days: number; start: string; end: string; split: string; cost_pct: number;
+    windows: string[]; total: IntraGroup; setups: Record<string, IntraGroup> } | null;
+  segments: Record<string, { name: string; plain: string }>;
+  setups: Record<string, { name: string; segment: string; rule: string }>;
   params: Record<string, number>;
 };
 

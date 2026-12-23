@@ -3,21 +3,26 @@ import DayTrading from "./pages/DayTrading";
 import Layout from "./components/Layout";
 import { SettingsProvider } from "./lib";
 import BacktestLab from "./pages/BacktestLab";
-import Dashboard from "./pages/Dashboard";
+import Market from "./pages/Market";
 import Model from "./pages/Model";
+import More from "./pages/More";
 import Settings from "./pages/Settings";
 import Signals from "./pages/Signals";
 import StockDetail from "./pages/StockDetail";
 import Strategies from "./pages/Strategies";
 import StrategyDetail from "./pages/StrategyDetail";
+import Today from "./pages/Today";
+import { RefreshProvider } from "./refresh";
 
 export default function App() {
   return (
     <SettingsProvider>
-      <HashRouter>
+      <RefreshProvider><HashRouter>
         <Routes>
           <Route element={<Layout />}>
-            <Route index element={<Dashboard />} />
+            <Route index element={<Today />} />
+            <Route path="market" element={<Market />} />
+            <Route path="more" element={<More />} />
             <Route path="signals" element={<Signals />} />
             <Route path="day" element={<DayTrading />} />
             <Route path="strategies" element={<Strategies />} />
@@ -28,7 +33,7 @@ export default function App() {
             <Route path="settings" element={<Settings />} />
           </Route>
         </Routes>
-      </HashRouter>
+      </HashRouter></RefreshProvider>
     </SettingsProvider>
   );
 }

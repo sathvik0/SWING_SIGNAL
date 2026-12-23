@@ -103,6 +103,20 @@ def test_scan_universe_end_to_end(store):
     r = res[0]
     assert r.sector == "IT" and r.sizing["qty"] > 0 and r.signal.features["market_regime"] == "bull"
 
+    # Yahoo sometimes has no index bar for the latest day: the scan must still run
+    for i in range(3):
+        store.upsert_symbols([{"symbol": f"B{i}", "universes": "nifty500", "industry": "IT",
+                               "name": f"B{i}"}])
+        store.upsert_prices(f"B{i}", df)
+    with store.engine.begin() as con:
+        n = con.exec_driver_sql("DELETE FROM prices WHERE symbol='^NSEI' AND date="
+                                "(SELECT MAX(date) FROM prices WHERE symbol='^NSEI')").rowcount
+    assert n == 1
+    again = scan_universe(store, AppConfig(), darvas, universe="nifty500")
+    assert {r.signal.ticker for r in again} == {"BOXY", "B0", "B1", "B2"}
+    with store.engine.begin() as con:
+        con.exec_driver_sql("DELETE FROM prices WHERE symbol LIKE 'B_'")
+
     # a recorded demerger-style jump inside the lookback suppresses the signal
     store.engine.dispose()
     from backend.data.cleaning import CleanReport

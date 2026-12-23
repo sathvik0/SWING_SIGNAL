@@ -1,7 +1,7 @@
 # One-command startup:  docker compose up --build   then open http://localhost:8000
 # First start downloads 10 years of Nifty 500 prices and backtests every strategy
 # (about 15 minutes; progress in `docker compose logs -f`). After that, the scan runs
-# every weekday at 16:30 IST, or press "Run scan" on the dashboard.
+# every weekday at 16:30 IST, or press Refresh on any page.
 services:
   app:
     build: .
@@ -11,7 +11,7 @@ services:
       AUTO_BOOTSTRAP: "1"
       TZ: Asia/Kolkata
     env_file:
-      - path: .env          # optional: ANTHROPIC_API_KEY for AI commentary
+      - path: .env          # optional: AI commentary key, Telegram alerts
         required: false
     volumes:
       - ./data:/app/data                  # price DB, backtests, snapshot, settings, universes

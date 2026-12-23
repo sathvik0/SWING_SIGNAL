@@ -1,5 +1,5 @@
-import { createContext, useContext, useEffect, useState, type ReactNode } from "react";
-import { STATIC, get, send, type Sizing } from "./api";
+import { createContext, useContext, useEffect, useState, useSyncExternalStore, type ReactNode } from "react";
+import { STATIC, dataVersion, get, send, type Sizing } from "./api";
 
 // ------------------------------------------------------------------ formatting
 export const inr = (v: number | null | undefined, d = 2) =>
@@ -17,6 +17,27 @@ export const ENTRY_LABEL: Record<string, string> = {
   stop: "buy-stop next day", open: "next open", close: "at today's close",
 };
 export const CATEGORY_LABEL: Record<string, string> = { trend: "Trend", mean_reversion: "Mean reversion" };
+
+// ------------------------------------------------------------------ plain words
+/** Backtest average as money: 0.12R -> "+₹120 per ₹1,000 risked". */
+export const per1000 = (r: number | null | undefined) =>
+  r == null ? "–" : `${r < 0 ? "−" : "+"}\u2060₹${Math.abs(Math.round(r * 1000)).toLocaleString("en-IN")} per ₹1,000 risked`;
+export const rupees = (v: number) => `${v < 0 ? "−" : "+"}\u2060₹${Math.abs(Math.round(v)).toLocaleString("en-IN")}`;
+export const VERDICT: Record<string, { label: string; cls: string }> = {
+  promising: { label: "Best so far, not proven", cls: "tag-sky" },
+  mixed: { label: "No clear edge", cls: "tag-amber" },
+  losing: { label: "Lost money in testing", cls: "tag-rose" },
+  few: { label: "Too few trades to judge", cls: "tag-grey" },
+};
+/** "2026-12-18" -> "Fri, 18 Dec" */
+export const day = (d: string | null | undefined) =>
+  !d ? "–" : new Date(d + "T00:00:00Z").toLocaleDateString("en-IN", { timeZone: "UTC", weekday: "short", day: "numeric", month: "short" });
+/** "13:05" -> "1:05 PM" */
+export const clock = (t: string | null | undefined) => {
+  if (!t) return "–";
+  const [h, m] = t.split(":").map(Number);
+  return `${h % 12 || 12}:${String(m).padStart(2, "0")} ${h < 12 ? "AM" : "PM"}`;
+};
 
 // ------------------------------------------------------------------ settings
 export type UserSettings = {
@@ -64,17 +85,19 @@ export function sizeFor(entry: number, stop: number, s: UserSettings, t1?: numbe
 
 // ------------------------------------------------------------------ data hook
 export function useData<T>(path: string | null, deps: unknown[] = []) {
-  const [data, setData] = useState<T | null>(null);
+  // tagged with its path, so one stock's data is never shown under another's address
+  const [held, setHeld] = useState<{ path: string; data: T } | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const version = useSyncExternalStore(dataVersion.subscribe, dataVersion.get);
   useEffect(() => {
     if (!path) return;
     let live = true;
     setError(null);
-    get<T>(path).then((d) => live && setData(d)).catch((e) => live && setError(String(e.message || e)));
+    get<T>(path).then((d) => live && setHeld({ path, data: d })).catch((e) => live && setError(String(e.message || e)));
     return () => { live = false; };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [path, ...deps]);
-  return { data, error };
+  }, [path, version, ...deps]);
+  return { data: held && held.path === path ? held.data : null, error };
 }
 
 // ------------------------------------------------------------------ sorting

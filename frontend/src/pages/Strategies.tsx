@@ -1,17 +1,24 @@
+import { useState } from "react";
 import { Link } from "react-router-dom";
-import type { StrategyCard } from "../api";
+import type { Intraday, StrategyCard } from "../api";
 import EquityChart from "../components/EquityChart";
-import { CATEGORY_LABEL, Loading, num, pct, signed, tone, useData } from "../lib";
+import { CATEGORY_LABEL, Loading, VERDICT, num, pct, per1000, tone, useData } from "../lib";
 
 export default function Strategies() {
   const { data, error } = useData<{ strategies: StrategyCard[] }>("strategies");
+  const { data: d } = useData<Intraday>("intraday");
+  const [tab, setTab] = useState<"swing" | "day">("swing");
   if (!data) return <Loading error={error} />;
   const ranked = [...data.strategies].sort((a, b) => (a.rank ?? 99) - (b.rank ?? 99));
   return (
     <div className="space-y-3">
       <h1 className="text-xl font-semibold">Strategies</h1>
-      <p className="muted text-xs">Ranked by backtest expectancy (average R per trade after costs), then profit factor: never by win rate.
-        Nifty 500, about 10 years, 0.2% round-trip costs plus slippage. Survivorship bias: today's index members are used for the past, which flatters results.</p>
+      <div className="flex gap-1">
+        <button className={`chip ${tab === "swing" ? "chip-on" : ""}`} onClick={() => setTab("swing")}>Swing ({ranked.length})</button>
+        <button className={`chip ${tab === "day" ? "chip-on" : ""}`} onClick={() => setTab("day")}>Day trading ({d ? Object.keys(d.setups).length : "…"})</button>
+      </div>
+      {tab === "day" && (d ? <DayList d={d} /> : <Loading />)}
+      {tab === "swing" && <><p className="muted text-sm">Best first, by average result per trade after costs (not by how often they win). About 10 years on today's Nifty 500 stocks, which makes the past look better than it was.</p>
       <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-3">
         {ranked.map((s) => {
           const b = s.backtest;
@@ -27,23 +34,48 @@ export default function Strategies() {
               <p className="muted mt-1 line-clamp-2 text-xs">{s.description}</p>
               {b ? (
                 <>
-                  <div className="mt-2 grid grid-cols-4 gap-1 text-center text-xs">
-                    <div><div className="muted">Win</div><b>{pct(b.win_rate, 0)}</b></div>
-                    <div><div className="muted">Exp.</div><b className={tone(b.expectancy_r)}>{signed(b.expectancy_r)}R</b></div>
-                    <div><div className="muted">PF</div><b>{num(b.profit_factor)}</b></div>
-                    <div><div className="muted">Max DD</div><b className="neg">{pct(b.max_drawdown_pct, 0)}</b></div>
+                  <p className="mt-2 text-sm"><b className={tone(b.expectancy_r)}>{per1000(b.expectancy_r)}</b></p>
+                  <div className="mt-1 grid grid-cols-3 gap-1 text-center text-xs">
+                    <div><div className="muted">Won</div><b>{pct(b.win_rate, 0)}</b></div>
+                    <div><div className="muted">Per year</div><b className={tone(b.cagr_pct)}>{pct(b.cagr_pct, 1, true)}</b></div>
+                    <div><div className="muted">Worst fall</div><b className="neg">{pct(b.max_drawdown_pct, 0)}</b></div>
                   </div>
                   <EquityChart data={s.equity_curve} height={70} compact />
-                  <div className="muted flex justify-between text-[11px]"><span>{b.trades.toLocaleString("en-IN")} trades · CAGR {pct(b.cagr_pct, 1)}</span>
-                    <span className={tone(b.oos_expectancy_r)}>OOS {signed(b.oos_expectancy_r)}R</span></div>
-                  {s.monte_carlo && <div className="muted text-[11px]">Monte Carlo year: median <span className={tone(s.monte_carlo.ret_p50)}>{pct(s.monte_carlo.ret_p50, 0, true)}</span>, 1 in 20 <span className={tone(s.monte_carlo.ret_p5)}>{pct(s.monte_carlo.ret_p5, 0, true)}</span> · losing year {pct(s.monte_carlo.prob_losing_year_pct, 0)}</div>}
-                  {b.oos_flag && <div className="mt-1 text-[11px] text-amber-600 dark:text-amber-400">⚠ {b.oos_flag}</div>}
+                  <div className="muted flex justify-between text-[11px]"><span>{b.trades.toLocaleString("en-IN")} trades, profit factor {num(b.profit_factor)}</span></div>
+                  {s.monte_carlo && <div className="muted text-[11px]">Simulated year: typically {pct(s.monte_carlo.ret_p50, 0, true)}, bad year {pct(s.monte_carlo.ret_p5, 0, true)}, {pct(s.monte_carlo.prob_losing_year_pct, 0)} chance of a loss</div>}
+                  <div className={`mt-1 text-xs ${b.oos_flag ? "text-amber-700 dark:text-amber-400" : "muted"}`}>Latest 3 years: {per1000(b.oos_expectancy_r)}{b.oos_flag ? ", much weaker than before" : ""}</div>
                 </>
               ) : <div className="muted mt-2 text-xs">Not backtested yet.</div>}
             </Link>
           );
         })}
-      </div>
+      </div></>}
+    </div>
+  );
+}
+
+function DayList({ d }: { d: Intraday }) {
+  return (
+    <div className="space-y-4">
+      <p className="muted text-sm">Tested on the last {d.backtest?.days ?? "–"} trading days only, so nothing here is proven. Results are for trades that go with the market and the stock's sector.</p>
+      {Object.entries(d.segments).map(([k, seg]) => (
+        <section key={k}>
+          <h2 className="font-semibold">{seg.name}</h2>
+          <p className="muted mb-2 text-xs">{seg.plain}</p>
+          <div className="grid gap-2 md:grid-cols-2">
+            {Object.entries(d.setups).filter(([, s]) => s.segment === k).map(([key, s]) => {
+              const b = d.backtest?.setups[key].aligned, v = VERDICT[b?.verdict ?? "few"];
+              return (
+                <div key={key} className="card !p-3">
+                  <div className="flex flex-wrap items-center justify-between gap-2"><b>{s.name}</b><span className={v.cls}>{v.label}</span></div>
+                  <p className="mt-1 text-sm">{s.rule}</p>
+                  {b && b.trades > 0 && <p className="mt-1 text-xs"><span className={tone(b.avg_r)}>{per1000(b.avg_r)}</span>, won {pct(b.win_rate, 0)} of {b.trades} trades</p>}
+                </div>
+              );
+            })}
+          </div>
+        </section>
+      ))}
     </div>
   );
 }
