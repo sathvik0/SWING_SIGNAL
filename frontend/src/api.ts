@@ -27,7 +27,10 @@ const cache = new Map<string, Promise<unknown>>();
 export async function get<T>(path: string, fresh = false): Promise<T> {
   const u = url(path);
   if (!fresh && cache.has(u)) return cache.get(u) as Promise<T>;
-  const p = fetch(u).then(async (r) => {
+  // GitHub Pages lets browsers keep files for 10 minutes; "no-cache" makes the browser
+  // check with the server every time (a quick 304 if nothing changed), so a reload after a
+  // refresh always gets the new data.
+  const p = fetch(u, { cache: STATIC ? "no-cache" : "default" }).then(async (r) => {
     if (!r.ok) {
       cache.delete(u);
       const msg = await r.text().catch(() => "");
@@ -198,7 +201,7 @@ export type Job = {
 // ------------------------------------------------------------------ day trading
 export type IntraStats = {
   trades: number; win_rate?: number; avg_r?: number; avg_ret_pct?: number;
-  profit_factor?: number | null; target_rate?: number;
+  profit_factor?: number | null; target_rate?: number; t1_rate?: number;
 };
 export type IntraLevels = {
   pdh: number; pdl: number; pdc: number; pivot: number; tc: number; bc: number;
@@ -209,11 +212,13 @@ export type IntraWatch = {
   sector_of: number | null; sector_supports: boolean | null; side: 1 | -1; trend: string;
   setups: string[]; nr7: boolean; inside: boolean; atr_pct: number; rs6: number | null;
   levels: IntraLevels;
+  preopen: { setup: string; entry: number; stop: number; target1: number; target2: number; risk_pct: number } | null;
 };
 export type IntraPick = {
   symbol: string; name: string | null; sector: string; setup: string; setup_name: string;
   setups: string[]; side: "long" | "short"; trigger: number; stop: number; target: number;
   risk_pct: number; last: number; gap_pct: number; or_high: number; or_low: number;
+  target1: number; t1_hit: boolean; t1_time: string | null; exit_time: string | null;
   aligned: boolean; sector_move_pct: number | null; sector_supports: boolean | null;
   status: string; fill: number | null; exit: number | null; backtest: IntraStats | null;
   edge_ok: boolean; score: number; to_trigger_pct: number; entry_time: string | null;
@@ -227,7 +232,7 @@ export type IntraMorning = {
   shortlist: IntraPick[]; others: IntraPick[]; candidates: number; cost_pct: number;
   phase: "opening" | "entries" | "manage" | "closed"; window: string | null;
   minutes_to_cutoff: number; minutes_to_exit: number; no_new_entries_after: string;
-  triggered: IntraPick[];
+  triggered: IntraPick[]; plan_stale?: boolean;
 };
 export type IntraBacktest = {
   days: number; start: string; end: string; cost_pct: number;
@@ -244,3 +249,28 @@ export type Intraday = {
   backtest: IntraBacktest | null; setups: Record<string, { name: string; rule: string }>;
   params: Record<string, number>;
 };
+
+/** "2026-12-22 08:41 UTC" -> Date */
+export function parseBuilt(s: string | null | undefined): Date | null {
+  if (!s) return null;
+  const m = s.match(/^(\d{4})-(\d{2})-(\d{2}) (\d{2}):(\d{2})/);
+  return m ? new Date(Date.UTC(+m[1], +m[2] - 1, +m[3], +m[4], +m[5])) : null;
+}
+
+/** "Tue 22 Dec, 2:41 PM IST" */
+export function fmtIST(d: Date | null): string {
+  if (!d) return "–";
+  return d.toLocaleString("en-IN", { timeZone: "Asia/Kolkata", weekday: "short", day: "numeric", month: "short",
+    hour: "numeric", minute: "2-digit", hour12: true }).replace(/\s?(am|pm)/i, (x) => " " + x.trim().toUpperCase()) + " IST";
+}
+
+export function ago(d: Date | null, now = Date.now()): string {
+  if (!d) return "";
+  const m = Math.max(0, Math.round((now - d.getTime()) / 60000));
+  if (m < 1) return "just now";
+  if (m < 60) return `${m} min ago`;
+  const h = Math.floor(m / 60);
+  if (h < 24) return `${h} h ${m % 60} min ago`;
+  const days = Math.floor(h / 24);
+  return `${days} day${days > 1 ? "s" : ""} ago`;
+}

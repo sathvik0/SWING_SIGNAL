@@ -98,6 +98,20 @@ follows the clock:
 When two setups trigger on the same bar, the one with the better edge for that window is
 shown. Anything that triggered after 13:30 is marked "after cutoff: skip".
 
+**Levels on every trade: Entry / SL / T1 / T2.**
+- **Entry:** the trigger (buy-stop above, sell-stop below).
+- **SL:** the stop.
+- **T1:** 1R, a reference level.
+- **T2:** 2R, the exit.
+
+The evening watchlist already has numbers for previous-day breakouts (entry at yesterday's
+high or low). Opening-range setups get theirs at 09:30. Once a trade triggers, the page
+shows the fill, when T1 was reached, and the profit so far in R.
+
+Booking half at T1 and moving the stop to cost is supported (`t1_pct`), but it's off by
+default. On the same 60 days of data, aligned trades went from +0.013R (everything held to
+T2) to −0.007R with the half booked at T1, though the win rate rose from 47% to 54%.
+
 **Backtest.** Nifty 100, 5-minute bars, 0.1% round-trip costs (`backtest.intraday_cost_pct`).
 If the entry bar also touches the stop, the trade counts as stopped. A target touched on the
 entry bar isn't counted. Free Yahoo intraday data only goes back about 60 days, so the
@@ -253,6 +267,14 @@ day `scan()` fires on.
 weekday at 09:35 IST (day-trading morning update; the weekly backtests are skipped to
 keep it quick) and 16:35 IST (after the close), then publishes the React UI in read-only
 mode with that snapshot to GitHub Pages.
+
+**Last refreshed** (top of every page): when the data was last rebuilt, in IST, with how
+long ago. It turns red if the data is more than a day old.
+
+**Reload latest data** (in the Refresh panel) asks the server for the newest data,
+bypassing the browser and CDN caches; GitHub Pages lets browsers keep files for 10
+minutes. If there's newer data it reloads the page. If not, it says you already have the
+latest and when the next automatic refresh is due.
 
 **Refresh button** (top right of every page). **Refresh everything** downloads the latest
 prices, re-runs the swing scan, top picks and day-trading update, and republishes the site.

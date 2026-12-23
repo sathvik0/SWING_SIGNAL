@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { STATIC, clearCache, get, send, type Intraday, type Job, type Summary } from "../api";
+import { STATIC, ago, clearCache, fmtIST, get, parseBuilt, send, type Intraday, type Job, type Summary } from "../api";
 
 /** GitHub repo behind a github.io site: https://<owner>.github.io/<repo>/ */
 function repoFromLocation(): { owner: string; repo: string } | null {
@@ -17,6 +17,31 @@ function repoFromLocation(): { owner: string; repo: string } | null {
 const TOKEN_KEY = "gh-refresh-token";
 const RUN_KEY = "gh-refresh-run"; // {id, started} of a run this browser started
 const WORKFLOW = "refresh-site.yml";
+
+/** Next scheduled site refresh: weekdays 09:35 and 16:35 IST. */
+function nextAuto(now = new Date()): Date {
+  const IST = 5.5 * 3600_000;
+  const local = new Date(now.getTime() + IST); // IST wall clock in UTC fields
+  for (let d = 0; d < 8; d++) {
+    for (const [h, m] of [[9, 35], [16, 35]]) {
+      const c = new Date(Date.UTC(local.getUTCFullYear(), local.getUTCMonth(), local.getUTCDate() + d, h, m) - IST);
+      const wd = new Date(c.getTime() + IST).getUTCDay();
+      if (wd >= 1 && wd <= 5 && c > now) return c;
+    }
+  }
+  return now;
+}
+
+/** Newest build times straight from the server, past every cache. */
+async function freshBuilt(): Promise<string> {
+  const base = STATIC ? import.meta.env.BASE_URL + "data/" : "/api/";
+  const t = `?t=${Date.now()}`;
+  const [s, d] = await Promise.all([
+    fetch(base + (STATIC ? "summary.json" : "summary") + t, { cache: "no-store" }).then((r) => r.json()).catch(() => ({})),
+    fetch(base + (STATIC ? "intraday.json" : "intraday") + t, { cache: "no-store" }).then((r) => r.json()).catch(() => ({})),
+  ]);
+  return `${s.built ?? ""}|${d.built ?? ""}`;
+}
 
 type RunState = { id?: number; started: number; status: string; step?: string; conclusion?: string | null; url?: string };
 
@@ -50,7 +75,7 @@ export default function RefreshButton() {
   useEffect(() => {
     if (!open) return;
     get<Summary>("summary", true).then((s) => setBuilt(s.built)).catch(() => {});
-    get<Intraday>("intraday", true).then((d) => setBuiltDay(d.built + (d.morning ? ` (live update ${d.morning.as_of})` : " (plan)"))).catch(() => {});
+    get<Intraday>("intraday", true).then((d) => setBuiltDay(fmtIST(parseBuilt(d.built)) + (d.morning ? ` (live data to ${d.morning.as_of})` : " (plan)"))).catch(() => {});
   }, [open]);
   useEffect(() => {
     const close = (e: MouseEvent) => { if (box.current && !box.current.contains(e.target as Node)) setOpen(false); };
@@ -58,7 +83,25 @@ export default function RefreshButton() {
     return () => document.removeEventListener("mousedown", close);
   }, []);
 
+  const [shown, setShown] = useState<string | null>(null); // build times this page shows
+  const [check, setCheck] = useState<string | null>(null);
+  useEffect(() => {
+    Promise.all([get<Summary>("summary").catch(() => null), get<Intraday>("intraday").catch(() => null)])
+      .then(([a, b]) => setShown(`${a?.built ?? ""}|${b?.built ?? ""}`));
+  }, []);
   const reload = () => { clearCache(); window.location.reload(); };
+  const checkAndReload = async () => {
+    setCheck("Checking for new data…");
+    const latest = await freshBuilt();
+    if (shown !== null && latest === shown) {
+      const newest = [parseBuilt(latest.split("|")[0]), parseBuilt(latest.split("|")[1])]
+        .filter(Boolean).sort((a, b) => b!.getTime() - a!.getTime())[0] ?? null;
+      setCheck(`You already have the latest data: refreshed ${fmtIST(newest)} (${ago(newest)}). Next automatic refresh ${fmtIST(nextAuto())}.`);
+    } else {
+      setCheck("New data found. Reloading…");
+      reload();
+    }
+  };
   const saveRun = (r: RunState | null) => {
     setRun(r);
     if (r) localStorage.setItem(RUN_KEY, JSON.stringify(r)); else localStorage.removeItem(RUN_KEY);
@@ -149,7 +192,7 @@ export default function RefreshButton() {
       </button>
       {open && (
         <div className="card absolute right-0 z-30 mt-2 w-80 max-w-[calc(100vw-1.5rem)] space-y-2 !p-3 text-xs shadow-lg">
-          <div className="muted">Swing scan built {built ?? "…"}<br />Day trading built {builtDay ?? "…"}</div>
+          <div className="muted">Swing scan built {built ? fmtIST(parseBuilt(built)) : "…"}<br />Day trading built {builtDay ?? "…"}</div>
           {!STATIC ? (
             <>
               <button className="btn w-full justify-center" disabled={running} onClick={() => start("scan")}>Refresh everything (prices, scan, day trading)</button>
@@ -190,7 +233,8 @@ export default function RefreshButton() {
               <div className="muted">Without a token: {runUrl && <a className="underline" href={runUrl} target="_blank" rel="noreferrer">open the job on GitHub</a>} → Run workflow, then Reload when it's done.</div>
             </>
           )}
-          <button className="btn-ghost w-full justify-center" onClick={reload}>Reload latest data</button>
+          <button className="btn-ghost w-full justify-center" onClick={checkAndReload}>Reload latest data</button>
+          {check && <div className="rounded bg-slate-100 px-2 py-1.5 dark:bg-slate-800">{check}</div>}
           {err && <div className="neg">{err}</div>}
         </div>
       )}

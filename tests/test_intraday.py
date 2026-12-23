@@ -105,22 +105,40 @@ def test_time_exit_and_entry_cutoff():
 
 def test_status_replay():
     opening = [(101.5, 102.0, 101.0, 101.8)] * 3
-    assert it.intraday_status(day_bars("2026-12-01", opening + [(101.8, 101.9, 101.5, 101.7)]),
-                              PLAN, COST)[0] == "waiting"
-    assert it.intraday_status(day_bars("2026-12-01", opening + [(101.8, 102.3, 101.7, 102.2)]),
-                              PLAN, COST)[:2] == ("open", 102.0)
-    hit = it.intraday_status(day_bars("2026-12-01", opening + [(101.8, 102.3, 101.7, 102.2),
-                                                               (102.2, 104.5, 102.1, 104.2)]),
-                             PLAN, COST)
-    assert hit == ("target hit", 102.0, 104.0)
+    entry = (101.8, 102.3, 101.7, 102.2)
+
+    def status(path):
+        st, res = it.intraday_status(day_bars("2026-12-01", opening + path), PLAN, COST)
+        return st, (res["fill"] if res else None), (None if not res or res["open"] else res["exit"])
+
+    assert status([(101.8, 101.9, 101.5, 101.7)])[0] == "waiting"
+    assert status([entry]) == ("open", 102.0, None)
+    assert status([entry, (102.2, 104.5, 102.1, 104.2)]) == ("T2 hit", 102.0, 104.0)
+    # past T1 (103 = 1R) but not T2: still open, flagged
+    assert status([entry, (102.2, 103.4, 102.1, 103.2)])[0] == "open, past T1"
     # a target touched on the entry bar itself is not counted (order inside the bar unknown)
-    same_bar = day_bars("2026-12-01", opening + [(101.8, 104.5, 101.7, 104.2)])
-    assert it.intraday_status(same_bar, PLAN, COST)[0] == "open"
+    assert status([(101.8, 104.5, 101.7, 104.2)])[0] == "open"
     # crossed the trigger then reversed through the stop: not "waiting"
-    rev = day_bars("2026-12-01", opening + [(101.8, 102.3, 101.7, 102.2), (102, 102, 100.5, 100.6)])
-    assert it.intraday_status(rev, PLAN, COST)[0] == "stopped out"
-    late = [(101.5, 102.0, 101.0, 101.8)] * 3 + [(101.5, 101.9, 101.2, 101.6)] * 67
-    assert it.intraday_status(day_bars("2026-12-01", late), PLAN, COST)[0] == "no entry"
+    assert status([entry, (102, 102, 100.5, 100.6)])[0] == "stopped out"
+    late = [(101.5, 101.9, 101.2, 101.6)] * 67
+    assert status(late)[0] == "no entry"
+
+
+def test_t1_reference_and_optional_partial():
+    opening = [(101.5, 102.0, 101.0, 101.8)] * 3
+    entry = (101.8, 102.3, 101.7, 102.2)
+    # reaches T1 (103) at 09:35, comes back through the stop (101) at 09:40
+    d = day_bars("2026-12-01", opening + [entry, (102.2, 103.2, 102.1, 103.0),
+                                          (103.0, 103.0, 100.8, 100.9)])
+    plan = {**PLAN, "target1": 103.0}
+    full = it.simulate(d, plan, COST)  # default: T1 is only a reference
+    assert full["t1_hit"] and full["t1_time"] == "09:35" and not full["t1_booked"]
+    assert full["reason"] == "stop" and full["exit"] == 101.0
+    part = it.simulate(d, plan, COST, p={**it.PARAMS, "t1_pct": 50.0})  # book half at T1
+    assert part["t1_booked"] and part["reason"] == "breakeven" and part["exit"] == 102.0
+    gross = 0.5 * (103 / 102 - 1) * 100 + 0.5 * 0.0
+    assert part["ret_pct"] == pytest.approx(gross - COST)
+    assert part["r"] > full["r"]  # here booking helped; on average it did not
 
 
 @pytest.mark.parametrize("when,mode", [
@@ -207,7 +225,7 @@ def test_edge_for_uses_setup_then_pooled():
     assert it.edge_for(None, "orb", True, w)[0] is None
 
 
-def _live(until: str):
+def _live(until: str, based_on: str = "2026-12-21"):
     """A stock in an uptrend (NR7 yesterday) breaking its opening range at 09:45, with the
     Nifty up; data up to `until`."""
     prev = day_bars("2026-12-21", [(100, 100.5, 99.5, 100)] * 75)
@@ -219,7 +237,7 @@ def _live(until: str):
     cut = pd.Timestamp(f"2026-12-22 {until}", tz=it.IST)
     bars = {"AAA": pd.concat([prev, today[today.index < cut]]),
             it.NIFTY: pd.concat([n_prev, n_today[n_today.index < cut]])}
-    plan = {"market": {"close": 20000}, "sector_of": {"AAA": "X"}, "based_on": "2026-12-21",
+    plan = {"market": {"close": 20000}, "sector_of": {"AAA": "X"}, "based_on": based_on,
             "pdc_all": {}, "watchlist": [{
                 "symbol": "AAA", "name": "A", "sector": "X", "sector_supports": True,
                 "side": 1, "trend": "up", "setups": ["orb", "gap_go"], "nr7": True,
@@ -236,6 +254,7 @@ def test_live_update_follows_the_clock():
     assert early["phase"] == "entries" and early["window"] == "09:30-10:30"
     assert [x["symbol"] for x in early["shortlist"]] == ["AAA"] and early["triggered"] == []
     assert early["minutes_to_cutoff"] == 13 * 60 + 30 - (9 * 60 + 40)  # data to 09:40
+    assert early["prev_session"] == "2026-12-21" and early["plan_stale"] is False
     mid = _live("11:00")  # triggered at 09:45: moves to the triggered list with its P&L
     assert mid["shortlist"] == [] and mid["triggered"][0]["entry_time"] == "09:45"
     assert mid["triggered"][0]["status"] == "open" and mid["triggered"][0]["pnl_r"] is not None
@@ -243,3 +262,7 @@ def test_live_update_follows_the_clock():
     assert late["phase"] == "manage" and late["shortlist"] == [] and late["others"] == []
     assert late["minutes_to_exit"] == 15 * 60 + 15 - (14 * 60 + 0)
     assert not late["triggered"][0]["after_cutoff"]
+
+
+def test_stale_daily_data_is_flagged():
+    assert _live("11:00", based_on="2026-12-18")["plan_stale"] is True
