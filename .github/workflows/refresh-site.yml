@@ -15,6 +15,11 @@ on:
     - cron: "5 11 * * 1-5" # 16:35 IST, Mon-Fri (GitHub may start either a few minutes late)
   workflow_dispatch:
     inputs:
+      scope:
+        description: "all = prices, swing scan, day trading; day = day-trading update only (~3 min)"
+        default: all
+        type: choice
+        options: [all, day]
       backtest:
         description: "Backtests: auto (re-run weekly), force, or skip"
         default: auto
@@ -43,6 +48,8 @@ jobs:
   build:
     runs-on: ubuntu-latest
     timeout-minutes: 60
+    env:
+      SCOPE: ${{ inputs.scope || 'all' }}
     steps:
       - uses: actions/checkout@v4
 
@@ -63,6 +70,7 @@ jobs:
           npm ci --prefix frontend --no-audit --no-fund
 
       - name: Tests
+        if: env.SCOPE != 'day'
         run: pytest -q
 
       # The price database (~120 MB) and the backtest results are kept in the Actions
@@ -76,13 +84,29 @@ jobs:
             data/swing.db*
             data/backtests
             data/intraday
+            data/snapshot
           key: swing-data-${{ github.run_id }}
           restore-keys: swing-data-
 
+      # Day-trading refresh: fresh 5-minute bars, live shortlist and triggered trades; the
+      # swing scan from the last full run (restored from the cache) is republished as is.
+      # Falls back to a full run when the cache has no snapshot yet.
+      - name: Day-trading update only
+        id: day
+        if: env.SCOPE == 'day'
+        run: |
+          if [ -f data/snapshot/summary.json ]; then
+            python -m backend.intraday auto && echo "done=1" >> "$GITHUB_OUTPUT"
+          else
+            echo "No cached snapshot: running the full refresh instead"
+          fi
+
       - name: Refresh NSE index lists (keeps the committed files if NSE is unreachable)
+        if: steps.day.outputs.done != '1'
         run: python -m backend.data.cli refresh-universes || true
 
       - name: Daily pipeline
+        if: steps.day.outputs.done != '1'
         env:
           ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
           # the 09:35 run skips the weekly backtests so the morning update is quick
@@ -97,6 +121,7 @@ jobs:
             data/swing.db*
             data/backtests
             data/intraday
+            data/snapshot
           key: swing-data-${{ github.run_id }}
 
       - name: Build site
