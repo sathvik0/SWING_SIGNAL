@@ -11,7 +11,7 @@ measured, not assumed.
 
 Verdicts: a setup only counts as "promising" if it made money after costs in both halves of
 the test period and on the average day. Trades on one day move together, so many trades on a
-few days is weak evidence. With ten setups tested, one or two will look good by luck.
+few days is weak evidence. With eleven setups tested, one or two will look good by luck.
 
 Data: Yahoo 5-minute bars, which only go back about 60 days and can be a few minutes late.
 Costs: `intraday_cost_pct` round trip (brokerage, STT, charges, slippage).
@@ -54,7 +54,7 @@ log = logging.getLogger(__name__)
 
 IST = "Asia/Kolkata"
 NIFTY = "^NSEI"
-BT_VERSION = 4
+BT_VERSION = 5
 WINDOWS = [("09:45", "10:30"), ("10:30", "12:00"), ("12:00", "13:30")]
 MIN_TRADES = 30  # fewer trades than this (or than MIN_DAYS days) is "too few to judge"
 MIN_DAYS = 15

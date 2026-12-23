@@ -1,6 +1,6 @@
 # Swing Scanner & Backtester (NSE India)
 
-Scans the Nifty 500 every trading day for swing setups across 18 strategies, gives exact
+Scans the Nifty 500 every trading day for swing setups across 19 strategies, gives exact
 entry / stop / target levels and position sizes, backtests every strategy on ~10 years of
 data, shows how often similar past signals worked, and ranks the day's best candidates.
 
@@ -41,8 +41,8 @@ status, when it was last refreshed, how recent its prices are, and a **Refresh**
 |---|---|
 | **Today** | Is the market good for buying, up to 5 swing ideas, up to 3 day-trading ideas. Start here. |
 | **Swing** | The 10 best ideas, then every signal with filters. |
-| **Day trading** | The best right now, then all 10 setups by type (breakout, trend/VWAP, reversal). |
-| **Strategies** | All 18 swing strategies and 10 day-trading setups with their test results. |
+| **Day trading** | The best right now, then all 11 setups by type (breakout, trend/VWAP, reversal). |
+| **Strategies** | All 19 swing strategies and 11 day-trading setups with their test results. |
 | **More** | Settings (capital and risk), market details, the ML model, the backtest lab. |
 
 Every idea is a card: buy or sell short, Entry, SL, Target, quantity, and what to do in one
@@ -55,7 +55,7 @@ rule-based exit would trigger. Swing and day-trading levels for the same stock a
 
 ## Day trading section
 
-Ten intraday setups on the Nifty 100. Entries from 09:45 to 13:30, out by 15:15.
+Eleven intraday setups on the Nifty 100. Entries from 09:45 to 13:30, out by 15:15.
 
 **Paper trade it. The backtest does not show a dependable edge.** Free 5-minute data covers
 only about 60 days. For 28 Sep – 22 Dec 2026, after 0.1% costs, trades that went with the
@@ -72,9 +72,10 @@ Nifty and the stock's sector:
 | Trend / VWAP | 5-minute Supertrend flip | 408 | 47% | −0.001R | Lost money |
 | Reversal | VWAP stretch reversal | 18 | 28% | −0.194R | Too few trades |
 | Reversal | Failed opening breakout | 379 | 34% | −0.233R | Lost money |
+| Reversal | Liquidity sweep (yesterday's high/low) | 192 | 42% | −0.115R | Lost money |
 | Reversal | Gap fill | 0 | – | – | Too few trades |
 
-Together: 1,975 trades, −0.040R. Against the market it was worse. Even the opening-range
+Together: 2,167 trades, −0.047R. Against the market it was worse. Even the opening-range
 breakout made only +0.001R on the average *day*, and most of its gain came in the first half.
 
 The full rules are on the page and in `backend/intraday_setups.py`. They were fixed before
@@ -195,6 +196,7 @@ and re-run weekly (or `python -m backend.backtest.report --force`).
 | 8 | `macd_cross` | trend | 16 | `darvas_box` | trend |
 |   |   |   | 17 | `claude_strategy` | mean reversion |
 |   |   |   | 18 | `supertrend` | trend |
+|   |   |   | 19 | `liquidity_sweep` | trend |
 
 **17. Claude_Strategy** (leader pullback) was designed from the backtests of 1–16: buy a
 sharp 2–3 day dip only in stocks already ≥ 15% above their 200 DMA, volatile (ATR ≥ 3%)
@@ -208,6 +210,12 @@ bar midpoint that flip when the close crosses them) turns up while the stock is 
 200 DMA. Buy-stop above the signal day's high; the Supertrend line is the stop and trails
 the trend; 50% is booked at 2R. The indicator is also available as
 `indicators.supertrend()`.
+
+**19. Liquidity sweep**: above the 200 DMA, price dips below a 20-day low that is at least 5
+days old (setting off the stops there) and closes back above it, in the upper half of the
+day's range. Buy-stop above that day's high, stop just below the dip. Over 2016–2026: 1,471
+trades, 40% won, +0.09R per trade, third best of 19 by expectancy. Its edge has faded:
++0.18R in the first 70% of the period, −0.03R in the last 30%.
 
 Parameters for each are in `config.yaml` under `strategies:` (add `enabled: false` to
 switch one off).

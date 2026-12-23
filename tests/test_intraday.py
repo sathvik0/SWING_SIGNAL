@@ -115,6 +115,28 @@ def test_failed_breakout_trades_back_into_the_range():
     assert "orb_fail" not in plans(path)  # the daily uptrend supports the break
 
 
+def test_liquidity_sweep_of_yesterdays_high_and_low():
+    # opens inside 99-102.5, runs to 103 and closes back inside
+    up = [*OPENING, FLAT, FLAT, FLAT, (101.8, 103.0, 101.7, 102.8), (102.8, 102.9, 102.0, 102.1)]
+    flat = {**CTX, "trend": "flat"}
+    p = plans(up, flat)["liquidity_sweep"]
+    assert p["side"] == -1 and p["trigger"] == 102.1 and p["sig"] == 7
+    assert p["stop"] == pytest.approx(103.0 + 0.05 * 2)
+    assert p["target"] == pytest.approx(102.1 - 2 * (103.1 - 102.1))
+    assert "liquidity_sweep" not in plans(up)  # the daily uptrend supports the break
+    assert "liquidity_sweep" not in plans(up[:7], flat)  # not back inside yet
+    # held above yesterday's high for more than 30 minutes: a breakout, not a sweep
+    held = [*up[:7], *[(102.8, 103.0, 102.6, 102.8)] * 6, up[7]]
+    assert "liquidity_sweep" not in plans(held, flat)
+    # opened above yesterday's high: nothing to sweep
+    assert "liquidity_sweep" not in plans(up, flat, {**PREV, "high": 101.4})
+    # the mirror image, buying a sweep of yesterday's low
+    down = [(203.5 - o, 203.5 - lo, 203.5 - h, 203.5 - c) for o, h, lo, c in up]
+    q = plans(down, CTX, {"high": 104.5, "low": 101.0, "close": 103.5})["liquidity_sweep"]
+    assert q["side"] == 1 and q["trigger"] == pytest.approx(101.4)
+    assert q["stop"] == pytest.approx(100.5 - 0.05 * 2.07)
+
+
 def test_vwap_fade_targets_vwap():
     path = [(100, 100.2, 99.9, 100)] * 8 + [(100, 101.2, 100, 101.1), (101.1, 102.4, 101, 102.3),
                                             (102.3, 102.5, 100.9, 101.6)]

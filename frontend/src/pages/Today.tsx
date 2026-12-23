@@ -51,7 +51,7 @@ export default function Today() {
           <div className="space-y-2">
             {!fresh && <div className="card !p-3 text-sm neg">These prices are old ({dayStatus(live, now).label}). Tap Refresh next to Day trading before using them.</div>}
             <div className="grid items-start gap-2 lg:grid-cols-2">{best.map((x) => <IdeaCard key={x.symbol} x={x} data={d} stale={!fresh} />)}</div>
-            <p className="muted text-xs">Practise these on paper: this is the best result of 10 setups tested on {d.backtest?.days ?? 60} days, which is not proof.</p>
+            <p className="muted text-xs">Practise these on paper: this is the best result of {Object.keys(d.setups).length} setups tested on {d.backtest?.days ?? 60} days, which is not proof.</p>
           </div>
         ) : (
           <div className="card !p-3 text-sm">{
