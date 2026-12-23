@@ -43,7 +43,7 @@ async function freshBuilt(): Promise<string> {
   return `${s.built ?? ""}|${d.built ?? ""}`;
 }
 
-type RunState = { id?: number; started: number; status: string; step?: string; conclusion?: string | null; url?: string };
+type RunState = { id?: number; started: number; status: string; step?: string; conclusion?: string | null; url?: string; scope?: "day" | "all" };
 
 async function gh<T>(token: string, path: string, init?: RequestInit): Promise<T> {
   const r = await fetch(`https://api.github.com/${path}`, {
@@ -160,15 +160,18 @@ export default function RefreshButton() {
     return () => { clearInterval(t); clearInterval(c); };
   }, [run?.id, run?.started, run?.conclusion, poll]);
 
-  const refreshAll = async () => {
+  /** Start the site refresh on GitHub. Both scopes refresh day trading; "all" also
+   *  downloads prices and re-runs the swing scan and top picks. */
+  const startRefresh = async (scope: "day" | "all") => {
     if (!repo || !token) return;
     setErr(null);
     try {
       const info = await gh<{ default_branch: string }>(token, `repos/${repo.owner}/${repo.repo}`);
       await gh(token, `repos/${repo.owner}/${repo.repo}/actions/workflows/${WORKFLOW}/dispatches`, {
-        method: "POST", body: JSON.stringify({ ref: info.default_branch, inputs: { backtest: force ? "force" : "auto" } }),
+        method: "POST",
+        body: JSON.stringify({ ref: info.default_branch, inputs: { scope, backtest: scope === "all" && force ? "force" : "auto" } }),
       });
-      saveRun({ started: Date.now(), status: "starting" });
+      saveRun({ started: Date.now(), status: "starting", scope });
     } catch (e) { setErr((e as Error).message); }
   };
   const saveToken = () => {
@@ -195,8 +198,8 @@ export default function RefreshButton() {
           <div className="muted">Swing scan built {built ? fmtIST(parseBuilt(built)) : "…"}<br />Day trading built {builtDay ?? "…"}</div>
           {!STATIC ? (
             <>
-              <button className="btn w-full justify-center" disabled={running} onClick={() => start("scan")}>Refresh everything (prices, scan, day trading)</button>
-              <button className="btn-ghost w-full justify-center" disabled={running} onClick={() => start("intraday/refresh")}>Day-trading update only (fast)</button>
+              <button className="btn w-full justify-center" disabled={running} onClick={() => start("intraday/refresh")}>Refresh day trading now (fast)</button>
+              <button className="btn-ghost w-full justify-center" disabled={running} onClick={() => start("scan")}>Refresh everything (prices, swing scan, day trading)</button>
               {running && <div className="muted">Running {job?.kind}… the page reloads when it's done.</div>}
             </>
           ) : !repo ? (
@@ -204,19 +207,21 @@ export default function RefreshButton() {
           ) : run ? (
             <div className="space-y-1.5">
               <div className="font-medium">
-                {run.conclusion === undefined ? <>Refreshing everything… {mins}:{String(secs).padStart(2, "0")}</> :
+                {run.conclusion === undefined ? <>{run.scope === "day" ? "Refreshing day trading" : "Refreshing everything"}… {mins}:{String(secs).padStart(2, "0")}</> :
                   run.conclusion === "success" ? <span className="pos">Done. Loading the new data…</span> :
                   <span className="neg">The refresh {run.conclusion ?? "stopped"}.</span>}
               </div>
-              {run.conclusion === undefined && <div className="muted">{run.status === "starting" ? "Starting on GitHub…" : run.status === "queued" ? "Queued on GitHub…" : run.step || "Running…"} Usually 5–10 minutes ({force ? "15–20 with backtests" : "longer if the weekly backtests are due"}). You can close this; progress continues.</div>}
+              {run.conclusion === undefined && <div className="muted">{run.status === "starting" ? "Starting on GitHub…" : run.status === "queued" ? "Queued on GitHub…" : run.step || "Running…"} {run.scope === "day" ? "Usually about 3 minutes." : `Usually 5–10 minutes (${force ? "15–20 with backtests" : "longer if the weekly backtests are due"}).`} You can close this; progress continues.</div>}
               {run.url && <a className="text-indigo-600 underline dark:text-indigo-400" href={run.url} target="_blank" rel="noreferrer">See it on GitHub</a>}
               {run.conclusion !== undefined && run.conclusion !== "success" && <button className="btn-ghost w-full justify-center" onClick={() => saveRun(null)}>OK</button>}
             </div>
           ) : token ? (
             <>
-              <button className="btn w-full justify-center" onClick={refreshAll}>Refresh everything now</button>
-              <div className="muted">Downloads the latest prices, re-runs the swing scan, top picks and day-trading update, and republishes the site. 5–10 minutes.</div>
-              <label className="flex items-center gap-1.5"><input type="checkbox" checked={force} onChange={(e) => setForce(e.target.checked)} /> Also re-run all backtests (+10 minutes)</label>
+              <button className="btn w-full justify-center" onClick={() => startRefresh("day")}>Refresh day trading now</button>
+              <div className="muted">Fresh 5-minute prices, live shortlist with Entry / SL / targets, triggered trades and P&amp;L. About 3 minutes.</div>
+              <button className="btn-ghost w-full justify-center" onClick={() => startRefresh("all")}>Refresh everything</button>
+              <div className="muted">Day trading plus the latest daily prices, swing scan and top picks. 5–10 minutes.</div>
+              <label className="flex items-center gap-1.5"><input type="checkbox" checked={force} onChange={(e) => setForce(e.target.checked)} /> With "Refresh everything", also re-run all backtests (+10 minutes)</label>
               <button className="muted underline" onClick={removeToken}>Remove the GitHub token from this browser</button>
             </>
           ) : (

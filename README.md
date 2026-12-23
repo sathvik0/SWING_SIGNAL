@@ -276,8 +276,16 @@ bypassing the browser and CDN caches; GitHub Pages lets browsers keep files for 
 minutes. If there's newer data it reloads the page. If not, it says you already have the
 latest and when the next automatic refresh is due.
 
-**Refresh button** (top right of every page). **Refresh everything** downloads the latest
-prices, re-runs the swing scan, top picks and day-trading update, and republishes the site.
+**Refresh button** (top right of every page). Every refresh updates day trading:
+- **Refresh day trading now** (the main button, about 3 minutes) fetches fresh 5-minute
+  prices and rebuilds the live shortlist (Entry / SL / T1 / T2), the triggered trades and
+  their P&L. The swing scan from the last full run is republished unchanged.
+- **Refresh everything** (5–10 minutes) also downloads the latest daily prices and
+  re-runs the swing scan and top picks.
+
+On GitHub Actions these are the `day` and `all` scopes of the "Refresh site" workflow.
+Scheduled runs are always `all`. The swing snapshot is kept in the Actions cache, so a
+`day` run can republish it; with no cache yet, a `day` run falls back to a full run.
 - **On the website,** it's one tap after a one-time setup on each device:
   1. Create a [fine-grained GitHub token](https://github.com/settings/personal-access-tokens/new).
      Under **Repository access**, choose only this repository; under **Permissions**, set
