@@ -262,6 +262,10 @@ the Refresh buttons when you need current data.
 A `day` run reuses the swing snapshot from the Actions cache; with no cache it does a full
 run. New data appears on the open page by itself.
 
+While a refresh runs, the bar at the top shows the time so far and the current step, however
+it was started (this device, another one, the schedule, or a merge). It also says when the
+latest refresh failed. Without a token this updates about every 90 seconds.
+
 **One-tap refresh, once per device:**
 1. Create a [fine-grained GitHub token](https://github.com/settings/personal-access-tokens/new).
    Under **Repository access**, choose only this repository; under **Permissions**, set
