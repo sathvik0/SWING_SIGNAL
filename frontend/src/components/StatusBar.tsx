@@ -59,7 +59,8 @@ function Progress() {
   return (
     <div>
       <b className="tabular-nums">{Math.floor(s / 60)}:{String(s % 60).padStart(2, "0")}</b> · {run.step}
-      <span className="muted"> · usually {!STATIC ? "under a minute" : run.scope === "day" ? "about 3–4 minutes" : "5–10 minutes, 20 when backtests are due"}. New data appears by itself.</span>
+      {!run.mine && <span className="muted"> · started automatically or on another device</span>}
+      <span className="muted"> · usually {!STATIC ? "under a minute" : run.scope === "day" ? "about 3–4 minutes" : run.mine ? "5–10 minutes, 20 when backtests are due" : "5–20 minutes"}. New data appears by itself.</span>
       {run.url && <> <a className="underline" href={run.url} target="_blank" rel="noreferrer">See on GitHub</a></>}
     </div>
   );

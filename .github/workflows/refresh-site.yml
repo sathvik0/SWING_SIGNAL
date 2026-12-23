@@ -7,6 +7,8 @@
 # Needs: Settings -> Pages -> Source = "GitHub Actions".
 # Optional: repository secret ANTHROPIC_API_KEY turns on the AI commentary.
 name: Refresh site
+# the site reads this title to tell which refresh is running
+run-name: ${{ inputs.scope == 'day' && 'Day trading refresh' || 'Full refresh' }}
 
 on:
   schedule:
