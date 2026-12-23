@@ -1,13 +1,15 @@
 import { Fragment, useMemo, useState } from "react";
 import { Link } from "react-router-dom";
-import type { IntraPick, IntraStats, IntraWatch, Intraday, Summary } from "../api";
+import { fmtIST, parseBuilt, type IntraPick, type IntraStats, type IntraWatch, type Intraday, type Summary } from "../api";
 import Stat from "../components/Stat";
 import { Loading, inr, num, pct, signed, sizeFor, tone, useData, useSettings } from "../lib";
 
 const STATUS_CLS: Record<string, string> = {
   waiting: "bg-sky-100 text-sky-800 dark:bg-sky-950 dark:text-sky-200",
   open: "bg-amber-100 text-amber-800 dark:bg-amber-950 dark:text-amber-200",
-  "target hit": "bg-emerald-100 text-emerald-800 dark:bg-emerald-950 dark:text-emerald-200",
+  "open, past T1": "bg-lime-100 text-lime-800 dark:bg-lime-950 dark:text-lime-200",
+  "T2 hit": "bg-emerald-100 text-emerald-800 dark:bg-emerald-950 dark:text-emerald-200",
+  "T1 hit, rest at cost": "bg-lime-100 text-lime-800 dark:bg-lime-950 dark:text-lime-200",
   "stopped out": "bg-rose-100 text-rose-800 dark:bg-rose-950 dark:text-rose-200",
 };
 
@@ -23,7 +25,7 @@ export default function DayTrading() {
         <h1 className="text-xl font-semibold">Day trading</h1>
         <p className="muted text-xs">
           Nifty 100 intraday setups. Updated at 09:35 IST (after the opening range) and after the close (plan for the next
-          session). Built {data.built}. Intraday trades only: enter 09:30–14:30, everything out by 15:15.
+          session). Built {fmtIST(parseBuilt(data.built))}. Intraday trades only: enter 09:30–14:30, everything out by 15:15.
         </p>
       </div>
 
@@ -103,6 +105,9 @@ function Morning({ data }: { data: Intraday }) {
         <p className="muted text-xs">Status replays today's 5-minute bars with the backtest's fill rules. Quantities use {inr(settings.capital, 0)} and {settings.risk_pct}% risk; costs {m.cost_pct}% round trip.</p>
       </div>
       <PhaseBanner m={m} bt={data.backtest} />
+      {m.plan_stale && <div className="rounded-lg bg-rose-50 px-3 py-2 text-sm text-rose-900 dark:bg-rose-950/50 dark:text-rose-200">
+        <b>Daily data is behind:</b> the watchlist (trends, NR7/inside days) is from the {data.based_on} close, but the last session was {m.prev_session}. The daily price download probably failed; tap Refresh, and treat today's list with caution.
+      </div>}
 
       {live && <div className="space-y-2">
         <div className="flex flex-wrap items-end justify-between gap-2">
@@ -113,7 +118,7 @@ function Morning({ data }: { data: Intraday }) {
         {rows.length === 0 ? <div className="card muted text-sm">Nothing waiting passes the filter in this window. Setups that already triggered are below.</div> : (
           <div className="card overflow-x-auto !p-0">
             <table className="tbl">
-              <thead><tr><th>Stock</th><th>Side</th><th>Setup</th><th>Trigger</th><th>Stop</th><th>Target</th><th>Qty</th><th>Last</th><th>To trigger</th><th>Fit</th><th>Edge now</th></tr></thead>
+              <thead><tr><th>Stock</th><th>Side</th><th>Setup</th><th>Entry</th><th>SL</th><th>T1 (1R)</th><th>T2 (2R)</th><th>Qty</th><th>Last</th><th>To entry</th><th>Fit</th><th>Edge now</th></tr></thead>
               <tbody>{rows.map((x) => {
                 const z = qtyFor(x);
                 return (
@@ -122,7 +127,8 @@ function Morning({ data }: { data: Intraday }) {
                       <td><Link to={`/stock/${x.symbol}`} className="font-medium text-indigo-600 dark:text-indigo-400" onClick={(e) => e.stopPropagation()}>{x.symbol}</Link><div className="muted text-[11px]">{x.sector}</div></td>
                       <td className={x.side === "long" ? "pos font-medium" : "neg font-medium"}>{x.side === "long" ? "Buy" : "Sell"}</td>
                       <td>{x.setup_name}{x.setups.length > 1 && <div className="muted text-[11px]">+{x.setups.length - 1} agree</div>}</td>
-                      <td className="tabular-nums">{num(x.trigger)}</td><td className="tabular-nums">{num(x.stop)}</td><td className="tabular-nums">{num(x.target)}</td>
+                      <td className="tabular-nums font-medium">{num(x.trigger)}</td><td className="tabular-nums neg">{num(x.stop)}</td>
+                      <td className="tabular-nums">{num(x.target1)}</td><td className="tabular-nums pos">{num(x.target)}</td>
                       <td className="tabular-nums">{z.qty}</td><td className="tabular-nums">{num(x.last)}</td>
                       <td className="tabular-nums">{pct(x.to_trigger_pct, 2)}</td>
                       <td className="text-xs">{x.aligned ? "✓ Nifty + sector" : "against market"}{x.sector_supports ? " · sector trend agrees" : ""}</td>
@@ -142,14 +148,16 @@ function Morning({ data }: { data: Intraday }) {
         {done.length === 0 ? <div className="card muted text-sm">No setup has triggered yet.</div> : (
           <div className="card overflow-x-auto !p-0">
             <table className="tbl">
-              <thead><tr><th>Stock</th><th>Side</th><th>Setup</th><th>Entered</th><th>Fill</th><th>Stop</th><th>Target</th><th>Last / exit</th><th>Status</th><th>P&L</th></tr></thead>
+              <thead><tr><th>Stock</th><th>Side</th><th>Setup</th><th>Entered</th><th>Entry</th><th>SL</th><th>T1 (1R)</th><th>T2 (2R)</th><th>Last / exit</th><th>Status</th><th>P&L</th></tr></thead>
               <tbody>{done.map((x) => (
                 <tr key={x.symbol} className={x.after_cutoff ? "opacity-60" : ""}>
                   <td><Link to={`/stock/${x.symbol}`} className="font-medium text-indigo-600 dark:text-indigo-400">{x.symbol}</Link><div className="muted text-[11px]">{x.sector}</div></td>
                   <td className={x.side === "long" ? "pos font-medium" : "neg font-medium"}>{x.side === "long" ? "Buy" : "Sell"}</td>
                   <td>{x.setup_name}</td>
                   <td className="tabular-nums">{x.entry_time}{x.after_cutoff && <div className="text-[11px] text-amber-700 dark:text-amber-300">after cutoff: skip</div>}</td>
-                  <td className="tabular-nums">{num(x.fill)}</td><td className="tabular-nums">{num(x.stop)}</td><td className="tabular-nums">{num(x.target)}</td>
+                  <td className="tabular-nums font-medium">{num(x.fill)}</td><td className="tabular-nums neg">{num(x.stop)}</td>
+                  <td className="tabular-nums">{num(x.target1)}{x.t1_time && <div className="muted text-[11px]">reached {x.t1_time}</div>}</td>
+                  <td className="tabular-nums pos">{num(x.target)}</td>
                   <td className="tabular-nums">{num(x.exit ?? x.last)}</td>
                   <td><span className={`rounded px-1.5 py-0.5 text-[11px] ${STATUS_CLS[x.status] ?? "bg-slate-100 dark:bg-slate-800"}`}>{x.status}</span></td>
                   <td className={`tabular-nums font-medium ${tone(x.pnl_r)}`}>{signed(x.pnl_r, 2, "R")}</td>
@@ -167,7 +175,8 @@ function PickDetail({ x, data, qty, risk }: { x: IntraPick; data: Intraday; qty:
   const buy = x.side === "long";
   return (
     <div className="space-y-1 py-1 text-xs">
-      <div><b>Plan:</b> {buy ? "Buy" : "Sell short"} {qty} if price {buy ? "rises above" : "falls below"} ₹{num(x.trigger)} ({pct(x.to_trigger_pct, 2)} away). Stop ₹{num(x.stop)} ({num(x.risk_pct)}% away, risk {inr(risk, 0)}); target ₹{num(x.target)} (2R). Exit whatever is left at 15:15.</div>
+      <div><b>Plan:</b> {buy ? "Buy" : "Sell short"} {qty} if price {buy ? "rises above" : "falls below"} ₹{num(x.trigger)} ({pct(x.to_trigger_pct, 2)} away). Stop-loss ₹{num(x.stop)} ({num(x.risk_pct)}% away, risk {inr(risk, 0)}). T1 ₹{num(x.target1)} (1R), T2 ₹{num(x.target)} (2R): the exit. Exit whatever is left at 15:15.</div>
+      <div className="muted">T1 is a reference level. In the 60-day backtest, booking half at T1 raised the win rate (47% → 54%) but lowered the average result (+0.01R → −0.01R per aligned trade), so the rule holds everything to T2.</div>
       <div><b>Today:</b> gap {pct(x.gap_pct, 2, true)}, opening range ₹{num(x.or_low)}–₹{num(x.or_high)}, sector {x.sector_move_pct == null ? "–" : pct(x.sector_move_pct, 2, true)} at 09:30.</div>
       <div><b>Setups agreeing:</b> {x.setups.map((k) => data.setups[k]?.name ?? k).join(", ")}</div>
       {x.backtest && x.backtest.trades > 0 && <div><b>Backtest, entries in {x.window} ({x.aligned ? "aligned" : "not aligned"}, {x.edge_basis === "setup" ? "this setup" : "all setups pooled: too few for this setup alone"}):</b> {x.backtest.trades} trades, win {pct(x.backtest.win_rate)}, avg {signed(x.backtest.avg_r, 2, "R")}, PF {num(x.backtest.profit_factor)}. Small sample.</div>}
@@ -214,7 +223,7 @@ function Watchlist({ data }: { data: Intraday }) {
       <div className="flex flex-wrap items-end justify-between gap-2">
         <div>
           <h2 className="font-semibold">Watchlist for the {data.plan_for}</h2>
-          <p className="muted text-xs">From the daily close: stocks in a clear trend with a setup lined up. Gap-and-go is decided at the open. Levels: previous high/low/close and the central pivot range (CPR).</p>
+          <p className="muted text-xs">From the daily close: stocks in a clear trend with a setup lined up. Previous-day breakouts have their Entry / SL / T1 / T2 now; opening-range setups get theirs at 09:30 (in the live section above, after the 09:35 refresh). Use them only if the Nifty and the sector move the same way after the open.</p>
         </div>
         <div className="flex gap-1">
           {([[0, "All"], [1, "Long bias"], [-1, "Short bias"]] as const).map(([v, l]) => (
@@ -223,7 +232,7 @@ function Watchlist({ data }: { data: Intraday }) {
       </div>
       <div className="card overflow-x-auto !p-0">
         <table className="tbl">
-          <thead><tr><th>Stock</th><th>Bias</th><th>Setups</th><th>Prev high</th><th>Prev low</th><th>Prev close</th><th>CPR</th><th>Sector</th><th>ATR%</th></tr></thead>
+          <thead><tr><th>Stock</th><th>Bias</th><th>Setups</th><th>Entry</th><th>SL</th><th>T1 (1R)</th><th>T2 (2R)</th><th>Prev high</th><th>Prev low</th><th>Prev close</th><th>CPR</th><th>Sector</th><th>ATR%</th></tr></thead>
           <tbody>{rows.map((w) => <WatchRow key={w.symbol} w={w} data={data} />)}</tbody>
         </table>
       </div>
@@ -238,6 +247,12 @@ function WatchRow({ w, data }: { w: IntraWatch; data: Intraday }) {
       <td><Link to={`/stock/${w.symbol}`} className="font-medium text-indigo-600 dark:text-indigo-400">{w.symbol}</Link></td>
       <td className={w.side === 1 ? "pos" : "neg"}>{w.side === 1 ? "Long" : "Short"}</td>
       <td className="text-xs">{w.setups.filter((k) => k !== "gap_go").map((k) => data.setups[k]?.name ?? k).join(", ")}{w.nr7 ? " · NR7" : w.inside ? " · inside day" : ""}</td>
+      {w.preopen ? <>
+        <td className="tabular-nums font-medium">{num(w.preopen.entry)}<div className="muted text-[11px]">prev-day {w.side === 1 ? "high" : "low"} break</div></td>
+        <td className="tabular-nums neg">{num(w.preopen.stop)}</td>
+        <td className="tabular-nums">{num(w.preopen.target1)}</td>
+        <td className="tabular-nums pos">{num(w.preopen.target2)}</td>
+      </> : <td colSpan={4} className="!whitespace-normal text-[11px] muted">Set at 09:30: entry = break of the 09:15–09:30 {w.side === 1 ? "high" : "low"}, SL = the other side, T1 = 1R, T2 = 2R</td>}
       <td className="tabular-nums">{num(L.pdh)}</td>
       <td className="tabular-nums">{num(L.pdl)}</td>
       <td className="tabular-nums">{num(L.pdc)}</td>
