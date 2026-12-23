@@ -1,10 +1,9 @@
 # Refresh of the website (GitHub Pages): prices -> backtests (weekly) -> scan ->
 # hit rates -> top picks -> optional AI commentary -> day-trading section -> static site.
 #
-# Runs every weekday at 09:35 IST (day-trading morning update: opening range, Nifty and
-# sector moves, intraday shortlist) and 16:35 IST (after the close: swing scan and the
-# next session's day-trading plan), on demand ("Run workflow" on the Actions tab, or the
-# Refresh button on the site), and when the code or config changes on master.
+# Scheduled for 09:35 IST (day trading) and 16:35 IST (after the close) on weekdays, but
+# GitHub can start scheduled runs hours late. Also runs on demand ("Run workflow" on the
+# Actions tab, or the Refresh buttons on the site) and when code or config changes on master.
 # Needs: Settings -> Pages -> Source = "GitHub Actions".
 # Optional: repository secret ANTHROPIC_API_KEY turns on the AI commentary.
 name: Refresh site
@@ -12,7 +11,7 @@ name: Refresh site
 on:
   schedule:
     - cron: "5 4 * * 1-5" # 09:35 IST, Mon-Fri: day-trading morning update
-    - cron: "5 11 * * 1-5" # 16:35 IST, Mon-Fri (GitHub may start either a few minutes late)
+    - cron: "5 11 * * 1-5" # 16:35 IST, Mon-Fri (GitHub may start either hours late)
   workflow_dispatch:
     inputs:
       scope:
@@ -50,6 +49,9 @@ jobs:
     timeout-minutes: 60
     env:
       SCOPE: ${{ inputs.scope || 'all' }}
+      # optional repository secrets: phone alerts after each live update
+      TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+      TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
     steps:
       - uses: actions/checkout@v4
 

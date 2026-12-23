@@ -1,6 +1,6 @@
 # Swing Scanner & Backtester (NSE India)
 
-Scans the Nifty 500 every trading day for swing setups across 16 strategies, gives exact
+Scans the Nifty 500 every trading day for swing setups across 18 strategies, gives exact
 entry / stop / target levels and position sizes, backtests every strategy on ~10 years of
 data, shows how often similar past signals worked, and ranks the day's best candidates.
 
@@ -18,7 +18,8 @@ docker compose up --build        # then open http://localhost:8000
 
 The first start downloads 10 years of Nifty 500 prices and backtests every strategy
 (about 15 minutes; follow it with `docker compose logs -f`). After that the scan runs by
-itself every weekday at 16:30 IST, or press **Run scan** on the dashboard. Data lives in
+itself every weekday at 16:30 IST, and day trading updates every 5 minutes in market hours.
+The **Refresh** buttons at the top of every page do the same on demand. Data lives in
 `./data` on your machine. For AI commentary, put `ANTHROPIC_API_KEY=...` in `.env`.
 
 Without Docker:
@@ -33,99 +34,84 @@ cd frontend && npm ci && npm run dev      # UI on :5173 (proxies /api to :8000)
 
 ## Daily usage
 
-1. After 16:30 IST the scan has run (or press **Run scan**).
-2. **Dashboard**: market regime (Nifty vs its 200-day average), breadth, sector strength,
-   signal counts per strategy, and the **Top picks** with their score breakdown.
-3. **Signals**: every setup with entry, stop, targets, R:R, quantity for *your* capital
-   and risk %, historical hit rate and the strategy's backtest expectancy. Filter by
-   strategy, category, sector or hit rate; tap a row for the reasoning.
-4. **Stock page**: candlestick chart with 20 EMA / 50 SMA / 200 SMA and the levels
-   drawn, every strategy the stock qualifies for today, and its past backtest trades.
-5. **Strategies / Backtest lab**: full reports; re-run any strategy with other
-   parameters, dates or costs.
-6. **Settings**: capital, risk per trade (default 1%), max position (default 20%),
-   filters, universe (Nifty 50/100/200/500 or your watchlist).
+The bar at the top of every page shows, separately for **Swing** and **Day trading**: a
+status, when it was last refreshed, how recent its prices are, and a **Refresh** button.
 
-Entries are for the **next session**: a *buy-stop* only fills if the price trades through
-the trigger; *next open* means buy at the open; the gap-down reclaim enters *at today's
-close*. Mean-reversion T1 is today's estimate of where the rule-based exit would trigger.
+| Page | What it's for |
+|---|---|
+| **Today** | Is the market good for buying, up to 5 swing ideas, up to 3 day-trading ideas. Start here. |
+| **Swing** | The 10 best ideas, then every signal with filters. |
+| **Day trading** | The best right now, then all 10 setups by type (breakout, trend/VWAP, reversal). |
+| **Strategies** | All 18 swing strategies and 10 day-trading setups with their test results. |
+| **More** | Settings (capital and risk), market details, the ML model, the backtest lab. |
+
+Every idea is a card: buy or sell short, Entry, SL, Target, quantity, and what to do in one
+sentence. **Details** has the rule, the backtest and the warnings. Results are shown as money
+per ₹1,000 risked (0.12R = +₹120).
+
+Swing entries are for the **next session**: "only if it rises above" is a buy-stop, "at the
+open" means the next open. Mean-reversion Target 1 is today's estimate of where the
+rule-based exit would trigger. Swing and day-trading levels for the same stock are unrelated.
 
 ## Day trading section
 
-The **Day trading** page covers intraday setups on the Nifty 100 (liquid enough to get in
-and out the same day). Every trade enters between 09:30 and 14:30 and is closed by 15:15.
+Ten intraday setups on the Nifty 100. Entries from 09:45 to 13:30, out by 15:15.
 
-**Two updates a day:**
-- **After the close (16:35 IST): watchlist for the next session.** It's built from the
-  daily close and lists stocks in a clear trend (close vs 20 and 50 DMA) that have a setup
-  lined up. Each comes with its levels: previous high, low and close, and the central pivot
-  range (CPR). It also shows the Nifty's daily trend and each sector's strength rank.
-- **Morning (09:35 IST): the shortlist.** After the 15-minute opening range, it reads
-  today's 5-minute bars: the Nifty's opening gap and its move at 09:30, the average 09:30
-  move of each sector, and every stock's opening range. A ranked shortlist follows, each
-  stock with its trigger, stop, 2R target, quantity, and status (waiting, open, target hit,
-  stopped out). Status is worked out by replaying today's bars with the backtest's own fill
-  rules.
+**Paper trade it. The backtest does not show a dependable edge.** Free 5-minute data covers
+only about 60 days. For 28 Sep – 22 Dec 2026, after 0.1% costs, trades that went with the
+Nifty and the stock's sector:
 
-| Setup | Rule |
-|---|---|
-| Opening-range breakout | Yesterday was an NR7 or inside day. Break of the 09:15–09:30 range in the trend direction; stop at the other side of the range. |
-| Previous-day high/low breakout | Uptrend: buy the break of yesterday's high. Downtrend: short the break of yesterday's low. Stop 0.4× daily ATR. |
-| Gap and go | Opens at least 1% beyond yesterday's close in the trend direction, and the first 15 minutes close that way. Break of the opening range. |
-| Narrow-CPR trend day | Yesterday's CPR is under 0.25% of price. Opening-range break on the side the stock opened. |
+| Type | Setup | Trades | Won | Average per trade | Verdict |
+|---|---|---|---|---|---|
+| Breakout | Opening-range breakout (after an NR7 or inside day) | 104 | 53% | +0.195R | Best so far, not proven |
+| Breakout | Previous-day high/low breakout | 193 | 48% | +0.032R | No clear edge |
+| Breakout | First-hour breakout | 556 | 48% | +0.046R | No clear edge |
+| Breakout | Gap and go | 24 | 29% | −0.189R | Too few trades |
+| Trend / VWAP | Narrow-CPR trend day | 95 | 50% | +0.083R | No clear edge |
+| Trend / VWAP | VWAP pullback | 198 | 33% | −0.217R | Lost money |
+| Trend / VWAP | 5-minute Supertrend flip | 408 | 47% | −0.001R | Lost money |
+| Reversal | VWAP stretch reversal | 18 | 28% | −0.194R | Too few trades |
+| Reversal | Failed opening breakout | 379 | 34% | −0.233R | Lost money |
+| Reversal | Gap fill | 0 | – | – | Too few trades |
 
-**How the shortlist is filtered.** A trade is *aligned* when the Nifty 50 and the stock's
-sector are both moving the trade's way at 09:30. The backtest scores every setup both
-aligned and not aligned, and separately for each entry window: 09:30–10:30, 10:30–12:00,
-12:00–13:30 and 13:30–14:30. A waiting stock makes the shortlist only if its setup averaged
-at least +0.03R after costs over 30 or more backtest trades, in its alignment state and in
-the **window you're in now**. If the setup alone has fewer than 30 trades in that window,
-all setups pooled are used instead. The ranking weighs alignment, whether the sector's
-daily trend agrees (strong for longs, weak for shorts), that edge, and how many setups
-agree on the stock.
+Together: 1,975 trades, −0.040R. Against the market it was worse. Even the opening-range
+breakout made only +0.001R on the average *day*, and most of its gain came in the first half.
 
-**Refreshing during the day.** Each refresh re-reads the 5-minute bars, and the page
-follows the clock:
-- **Before 13:30:** new entries are allowed. A banner shows the minutes left and the
-  current window's edge. The shortlist holds setups still waiting for their trigger, with
-  the distance to the trigger.
-- **13:30–15:15:** no new entries. Trades entered after 13:30 lost money in the backtest
-  (−0.42R aligned, −0.19R not; small sample), because they rarely reach the target before
-  the close. The page lists only trades that already triggered, each with its entry time,
-  fill and profit so far in R.
-- **After 15:15:** today's results.
+The full rules are on the page and in `backend/intraday_setups.py`. They were fixed before
+the results were seen; don't tune them on these 60 days.
 
-When two setups trigger on the same bar, the one with the better edge for that window is
-shown. Anything that triggered after 13:30 is marked "after cutoff: skip".
+**Verdicts** (`verdict` in `backend/intraday.py`). "Best so far" needs at least 30 trades on
+15 days, an average of +0.03R, a positive average day, and a profit in both halves.
 
-**Levels on every trade: Entry / SL / T1 / T2.**
-- **Entry:** the trigger (buy-stop above, sell-stop below).
-- **SL:** the stop.
-- **T1:** 1R, a reference level.
-- **T2:** 2R, the exit.
+**Best right now** lists at most 3 ideas. The setup's verdict must be "best so far", the Nifty
+and the sector must both be moving the trade's way, and it must still be possible to enter.
+Often nothing passes.
 
-The evening watchlist already has numbers for previous-day breakouts (entry at yesterday's
-high or low). Opening-range setups get theirs at 09:30. Once a trade triggers, the page
-shows the fill, when T1 was reached, and the profit so far in R.
+**What the labels mean:** *Wait* (not at the entry yet), *Can enter now*, *In progress*
+(triggered, too late to join), *Target hit*, *SL hit*, *Closed 3:15 PM*, *Missed* (moved more
+than 0.25R past the entry, or jumped over it) and *Never triggered*.
 
-Booking half at T1 and moving the stop to cost is supported (`t1_pct`), but it's off by
-default. On the same 60 days of data, aligned trades went from +0.013R (everything held to
-T2) to −0.007R with the half booked at T1, though the win rate rose from 47% to 54%.
+**Delays.** Yahoo prices can be a few minutes late. Check the live price with your broker.
 
-**Backtest.** Nifty 100, 5-minute bars, 0.1% round-trip costs (`backtest.intraday_cost_pct`).
-If the entry bar also touches the stop, the trade counts as stopped. A target touched on the
-entry bar isn't counted. Free Yahoo intraday data only goes back about 60 days, so the
-backtest covers one market phase and is a sanity check, not proof. It re-runs weekly. In
-the first run (25 Sep – 22 Dec 2026, 2,225 trades), aligned trades averaged +0.02R and
-non-aligned −0.08R. Opening-range breakout and narrow-CPR aligned made about +0.07R each.
-Gap-and-go lost money either way.
+By hand: `python -m backend.intraday [plan|morning|auto]`.
 
-**Delays.** Yahoo intraday prices can be a few minutes late, and GitHub can start the
-09:35 run several minutes late. Check the live price with your broker before entering.
+## Alerts on your phone
 
-Run it by hand with `python -m backend.intraday [plan|morning|auto]`. The daily pipeline
-also runs it at the end (`--intraday auto|plan|morning|off`; `auto` means the morning
-update during market hours, the plan otherwise).
+Alerts cover day-trading ideas that pass every check: a new idea, entry reached, target hit,
+SL hit, and the 15:15 exit.
+
+- **On this device:** tick **Alerts on this device** under the bar at the top. They only work
+  while the site is open and being refreshed.
+- **Telegram:**
+  1. In Telegram, message **@BotFather**, send `/newbot`, and copy the token it gives you.
+  2. Send your new bot any message. Then open
+     `https://api.telegram.org/bot<TOKEN>/getUpdates` and copy the number after `"chat":{"id":`.
+  3. Full app: put `TELEGRAM_BOT_TOKEN=...` and `TELEGRAM_CHAT_ID=...` in `.env` and restart.
+     Website: add both as repository secrets (Settings → Secrets and variables → Actions).
+
+For timely alerts, run the full app (`docker compose up`) on a computer or small server that
+is on from 09:15 to 15:30 IST; it checks every 5 minutes. The website only sends alerts when
+a refresh runs.
 
 ## How the top picks are chosen (no AI involved)
 
@@ -263,44 +249,29 @@ day `scan()` fires on.
 
 ## Website and automatic refresh
 
-`.github/workflows/refresh-site.yml` runs the whole pipeline on GitHub Actions every
-weekday at 09:35 IST (day-trading morning update; the weekly backtests are skipped to
-keep it quick) and 16:35 IST (after the close), then publishes the React UI in read-only
-mode with that snapshot to GitHub Pages.
+`.github/workflows/refresh-site.yml` runs the pipeline on GitHub Actions and publishes the
+read-only site to GitHub Pages. It is scheduled for 09:35 and 16:35 IST on weekdays, but
+**GitHub often starts scheduled runs hours late** (7 and 9 hours on 21 and 22 Dec 2026). Use
+the Refresh buttons when you need current data.
 
-**Last refreshed** (top of every page): when the data was last rebuilt, in IST, with how
-long ago. It turns red if the data is more than a day old.
+| Button | Workflow scope | What it updates | Time |
+|---|---|---|---|
+| **Swing → Refresh** | `all` | Daily prices, swing scan, top picks and day trading | 5–10 minutes |
+| **Day trading → Refresh** | `day` | 5-minute prices and day trading; the last swing scan is kept | about 3–4 minutes |
 
-**Reload latest data** (in the Refresh panel) asks the server for the newest data,
-bypassing the browser and CDN caches; GitHub Pages lets browsers keep files for 10
-minutes. If there's newer data it reloads the page. If not, it says you already have the
-latest and when the next automatic refresh is due.
+A `day` run reuses the swing snapshot from the Actions cache; with no cache it does a full
+run. New data appears on the open page by itself.
 
-**Refresh button** (top right of every page). Every refresh updates day trading:
-- **Refresh day trading now** (the main button, about 3 minutes) fetches fresh 5-minute
-  prices and rebuilds the live shortlist (Entry / SL / T1 / T2), the triggered trades and
-  their P&L. The swing scan from the last full run is republished unchanged.
-- **Refresh everything** (5–10 minutes) also downloads the latest daily prices and
-  re-runs the swing scan and top picks.
+**One-tap refresh, once per device:**
+1. Create a [fine-grained GitHub token](https://github.com/settings/personal-access-tokens/new).
+   Under **Repository access**, choose only this repository; under **Permissions**, set
+   **Actions** to **Read and write**, and nothing else.
+2. Tap Refresh on the site and paste it. It's stored only in that browser (localStorage),
+   never in the site or the repo. Remove it there, or revoke it on GitHub, at any time.
 
-On GitHub Actions these are the `day` and `all` scopes of the "Refresh site" workflow.
-Scheduled runs are always `all`. The swing snapshot is kept in the Actions cache, so a
-`day` run can republish it; with no cache yet, a `day` run falls back to a full run.
-- **On the website,** it's one tap after a one-time setup on each device:
-  1. Create a [fine-grained GitHub token](https://github.com/settings/personal-access-tokens/new).
-     Under **Repository access**, choose only this repository; under **Permissions**, set
-     **Actions** to **Read and write**, and nothing else.
-  2. Paste it into the Refresh panel. It's stored only in that browser (localStorage), never
-     in the site or the repo. You can remove it from the panel at any time, or revoke it on
-     GitHub.
-
-  After that, **Refresh everything now** starts the "Refresh site" workflow through
-  GitHub's API, shows its progress (queued, then the current step), and reloads the page
-  once the new site is published, usually 5–10 minutes later. Ticking **Also re-run all
-  backtests** adds about 10 minutes. Without a token, the panel links to the job on GitHub
-  (tap **Run workflow** there), then **Reload latest data**.
-- **In the full app (docker compose),** the button runs the refresh on the backend
-  directly: either everything, or just the fast day-trading update.
+With a token you can also tick **Keep day trading fresh** (a refresh about every 10 minutes
+in market hours while the page is open). Without one, the panel links to the job on GitHub.
+In the full app, the buttons run on the backend directly and need no token.
 
 One-time setup: the workflow must be on `master` (GitHub only runs schedules from the
 default branch), and Settings → Pages → Source must be **GitHub Actions**. For AI

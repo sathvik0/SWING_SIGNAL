@@ -16,7 +16,7 @@ import threading
 import uuid
 from contextlib import asynccontextmanager
 from pathlib import Path
-from typing import Any
+from typing import Any, Literal
 
 import pandas as pd
 from fastapi import FastAPI, HTTPException
@@ -121,6 +121,15 @@ def apply_settings(s: Settings) -> None:
     cfg.filters.market_filter, cfg.data.universe = s.market_filter, s.universe
 
 
+def live_day_update() -> None:
+    """Scheduled every few minutes in market hours: refresh day trading and send alerts."""
+    from backend import intraday as intra
+
+    if intra.auto_mode() == "morning" and not JOBS.running():
+        JOBS.start("intraday", lambda: {"ideas": len((intra.run("morning")["live"]
+                                                     or {"ideas": []})["ideas"])})
+
+
 # ------------------------------------------------------------------ app
 @asynccontextmanager
 async def lifespan(app: FastAPI):
@@ -137,6 +146,9 @@ async def lifespan(app: FastAPI):
         sched = BackgroundScheduler(timezone=cfg.schedule.timezone)
         sched.add_job(lambda: JOBS.running() or JOBS.start("scan", run_pipeline),
                       "cron", day_of_week="mon-fri", hour=hh, minute=mm, id="eod")
+        if cfg.schedule.intraday_every_min:
+            sched.add_job(live_day_update, "cron", day_of_week="mon-fri", hour="9-15",
+                          minute=f"*/{cfg.schedule.intraday_every_min}", id="intraday")
         sched.start()
         log.info("scheduled EOD job at %s %s", cfg.schedule.eod_time, cfg.schedule.timezone)
     if os.environ.get("AUTO_BOOTSTRAP") == "1" and not snapshot_path("summary.json").exists():
@@ -197,7 +209,7 @@ def intraday_refresh(mode: str = "auto") -> dict:
     def work() -> dict:
         out = intra.run(m)
         return {"mode": m, "watchlist": len(out["watchlist"]),
-                "shortlist": len((out.get("morning") or {}).get("shortlist", []))}
+                "best": len((out["live"] or {}).get("best", []))}
 
     return JOBS.start("intraday", work)
 
@@ -235,8 +247,8 @@ def stock(symbol: str) -> Any:
 
 
 @app.post("/api/scan")
-def scan(update: bool = True) -> dict:
-    return JOBS.start("scan", lambda: run_pipeline(update=update))
+def scan(update: bool = True, backtest: Literal["auto", "force", "skip"] = "auto") -> dict:
+    return JOBS.start("scan", lambda: run_pipeline(update=update, backtest=backtest))
 
 
 class BacktestRequest(BaseModel):

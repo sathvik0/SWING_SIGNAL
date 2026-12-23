@@ -1,10 +1,10 @@
 import { useState } from "react";
 import { Link } from "react-router-dom";
-import { STATIC, clearCache, get, send, type Commentary, type Job, type Pick, type Summary } from "../api";
+import type { Commentary, Pick, Summary } from "../api";
 import CandleChart from "../components/CandleChart";
 import Levels from "../components/Levels";
 import Stat from "../components/Stat";
-import { CATEGORY_LABEL, Loading, num, pct, signed, tone, useData } from "../lib";
+import { day, CATEGORY_LABEL, Loading, num, pct, signed, tone, useData } from "../lib";
 
 const COMPONENT_LABEL: Record<string, string> = {
   edge: "Backtest edge", confluence: "Strategies agreeing", hit_rate: "Hit rate", sector: "Sector strength",
@@ -15,20 +15,18 @@ const COMPONENT_MAX: Record<string, number> = {
   edge: 25, confluence: 15, hit_rate: 10, sector: 15, rel_str: 10, trend: 10, volume: 5, risk: 5, liquidity: 5,
 };
 
-export default function Dashboard() {
-  const [tick, setTick] = useState(0);
-  const { data: s, error } = useData<Summary>("summary", [tick]);
-  const { data: p } = useData<{ date: string; picks: Pick[]; commentary: Commentary | null; method: string }>("picks", [tick]);
+export default function Market() {
+  const { data: s, error } = useData<Summary>("summary");
+  const { data: p } = useData<{ date: string; picks: Pick[]; commentary: Commentary | null; method: string }>("picks");
   if (!s) return <Loading error={error} />;
   const reg = s.regime;
   return (
     <div className="space-y-4">
       <div className="flex flex-wrap items-end justify-between gap-2">
         <div>
-          <h1 className="text-xl font-semibold">Market on {s.as_of}</h1>
-          <div className="muted text-xs">Built {s.built} · {s.coverage.symbols} stocks ({s.universe})</div>
+          <h1 className="text-xl font-semibold">Market and scores</h1>
+          <div className="muted text-xs">{s.coverage.symbols} stocks, close of {day(s.as_of)}</div>
         </div>
-        {!STATIC && <RunScan job={s.job ?? null} onDone={() => { clearCache(); setTick((t) => t + 1); }} />}
       </div>
 
       <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
@@ -39,7 +37,7 @@ export default function Dashboard() {
       </div>
 
       <section>
-        <h2 className="mb-2 font-semibold">Top picks for the next session</h2>
+        <h2 className="mb-2 font-semibold">How the top 10 swing picks are scored</h2>
         <p className="muted mb-3 text-xs">
           Ranked by a fixed formula, not by AI: backtest edge of the best strategy firing, how many strategies agree,
           historical hit rate, sector strength, relative strength, trend, volume, risk/reward and liquidity. The levels are
@@ -176,29 +174,5 @@ function AiPanel({ c }: { c: Commentary }) {
         {c.shortlist.map((x) => <li key={x.symbol}><Link className="font-medium hover:underline" to={`/stock/${x.symbol}`}>{x.symbol}</Link>: {x.reason}</li>)}
       </ol>
     </section>
-  );
-}
-
-function RunScan({ job, onDone }: { job: Job | null; onDone: () => void }) {
-  const [state, setState] = useState<Job | null>(job);
-  const [err, setErr] = useState<string | null>(null);
-  const poll = (id: string) => {
-    const t = setInterval(async () => {
-      const j = await get<Job>(`jobs/${id}`, true).catch(() => null);
-      if (!j) return;
-      setState(j);
-      if (j.status !== "running") { clearInterval(t); if (j.status === "done") onDone(); else setErr(j.error); }
-    }, 3000);
-  };
-  const run = async () => {
-    setErr(null);
-    try { const j = await send<Job>("POST", "scan"); setState(j); poll(j.id); } catch (e) { setErr(String((e as Error).message)); }
-  };
-  const running = state?.status === "running";
-  return (
-    <div className="text-right">
-      <button className="btn" disabled={running} onClick={run}>{running ? "Scanning… (data update, backtests if due, scan)" : "Run scan"}</button>
-      {err && <div className="neg text-xs">{err}</div>}
-    </div>
   );
 }

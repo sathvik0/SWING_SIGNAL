@@ -33,7 +33,7 @@ from backend.picks import top_picks
 from backend.snapshot import anomalies, chart_payload, coverage, r, regime, sector_stats, stock_rows
 from backend.stats.hitrate import hit_rate, outcome_column, prepare
 from backend.strategies.registry import load_strategies
-from backend.strategies.runner import scan_universe
+from backend.strategies.runner import latest_session, scan_universe
 
 log = logging.getLogger(__name__)
 INFO_KEYS = ("number", "key", "name", "category", "description", "rules", "params", "exit_plan")
@@ -159,7 +159,8 @@ def run_daily(
         if ml_report is not None and probs is not None:
             for d, pr in zip(signals, probs, strict=True):
                 d["ml_prob"] = round(float(pr) * 100, 1) if ml_report["useful"] else None
-    as_of = signals[0]["date"] if signals else reg["date"]
+    session = latest_session(data_by_sym)
+    as_of = str(session.date()) if session is not None else reg["date"]
 
     # ---- picks: score, look up earnings for the leaders, re-score
     prelim = top_picks(signals, rows_by, sectors_by, reg["above"], n=25)
@@ -262,7 +263,7 @@ def run_daily(
             mode = intra.auto_mode() if intraday == "auto" else intraday
             out = intra.run(mode, cfg)
             day = {"mode": mode, "watchlist": len(out["watchlist"]),
-                   "shortlist": len((out.get("morning") or {}).get("shortlist", []))}
+                   "best": len((out["live"] or {}).get("best", []))}
         except Exception:  # the day-trading section must never break the swing scan
             log.exception("intraday section failed")
     log.info("pipeline done in %.0fs: %d signals, %d picks", time.time() - t0, len(signals),
