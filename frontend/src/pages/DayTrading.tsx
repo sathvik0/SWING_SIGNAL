@@ -31,7 +31,7 @@ export default function DayTrading() {
         <p className="mt-1 text-sm">Enter from 9:45 AM to 1:30 PM, out by 3:15 PM. Nifty 100 stocks.</p>
       </div>
       {bt && (
-        <div className="card !p-3 text-sm"><b>Practise on paper first.</b> Over the last {bt.days} trading days, all 10 setups together averaged <b className={tone(bt.total.all.avg_r)}>{per1000(bt.total.all.avg_r)}</b> after costs.
+        <div className="card !p-3 text-sm"><b>Practise on paper first.</b> Over the last {bt.days} trading days, all {Object.keys(data.setups).length} setups together averaged <b className={tone(bt.total.all.avg_r)}>{per1000(bt.total.all.avg_r)}</b> after costs.
           Trading with the market and sector did better (<span className={tone(bt.total.aligned.avg_r)}>{per1000(bt.total.aligned.avg_r)}</span>) but still did not make money overall.</div>
       )}
       {live?.plan_stale && isToday && <div className="card !p-3 text-sm neg">The daily prices are from {day(data.based_on)}, but the last session was {day(live.prev_session)}. Nothing is recommended until they catch up. Refresh again later.</div>}

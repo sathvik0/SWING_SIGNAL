@@ -35,7 +35,7 @@ PARAMS = {
     "gap_pct": 1.0, "cpr_narrow_pct": 0.25, "max_or_pct": 2.0, "pdh_stop_atr": 0.4,
     "pdh_near_pct": 1.5, "target_r": 2.0, "t1_r": 1.0,
     "max_chase_r": 0.25, "min_risk_pct": 0.3, "max_risk_pct": 2.0, "min_reward_r": 1.0,
-    "vwap_side_bars": 6, "stretch_atr": 0.6, "fail_bars": 6,
+    "vwap_side_bars": 6, "stretch_atr": 0.6, "fail_bars": 6, "sweep_bars": 6,
     "gap_fill_min_pct": 0.5, "gap_fill_max_pct": 2.0, "st_period": 10, "st_mult": 3.0,
 }
 
@@ -93,6 +93,12 @@ SETUPS: dict[str, dict[str, str]] = {
         "rule": "Price breaks the opening range but closes back inside within 30 minutes, and "
                 "the daily trend does not support the break. SL: just past the false break. "
                 "Target: the other side of the range."},
+    "liquidity_sweep": {
+        "name": "Liquidity sweep", "segment": "reversal",
+        "rule": "Price opens inside yesterday's range, breaks yesterday's high or low (taking "
+                "out the stops there), then closes back inside within 30 minutes, and the "
+                "daily trend does not support the break. Trade back inside. SL: just past the "
+                "sweep. Target: twice the risk."},
     "gap_fill": {
         "name": "Gap fill", "segment": "reversal",
         "rule": "Opens 0.5-2% away from yesterday's close and the first 15 minutes move back "
@@ -218,6 +224,10 @@ def plans_for_day(ctx: dict, prev: dict, day: Day, p: dict = PARAMS) -> list[dic
     done: set[str] = set()
     k0 = day.idx(OR_END)
     broke: dict[int, int] = {}
+    # first bar beyond yesterday's high (1) or low (-1), if the day opened inside them
+    swept = {b: int(np.argmax(x)) for b, x in ((1, day.h > prev["high"]),
+                                               (-1, day.lo < prev["low"]))
+             if x.any() and b * (o - prev["high" if b == 1 else "low"]) < 0}
     for i in range(k0, day.n):
         t_sig = (dt.datetime.combine(dt.date.min, day.t[i]) + dt.timedelta(minutes=BAR_MIN)
                  ).time()
@@ -256,6 +266,11 @@ def plans_for_day(ctx: dict, prev: dict, day: Day, p: dict = PARAMS) -> list[dic
             if b in broke and inside and i - broke[b] <= p["fail_bars"] and ok and trend != b:
                 ext = day.h[broke[b]:i + 1].max() if b == 1 else day.lo[broke[b]:i + 1].min()
                 sig("orb_fail", -b, ext + b * 0.05 * atr, orl if b == 1 else orh)
+        for b, j in swept.items():
+            level = prev["high" if b == 1 else "low"]
+            if ok and j <= i <= j + p["sweep_bars"] and b * (c - level) < 0 and trend != b:
+                ext = day.h[j:i + 1].max() if b == 1 else day.lo[j:i + 1].min()
+                sig("liquidity_sweep", -b, ext + b * 0.05 * atr)
     return out
 
 

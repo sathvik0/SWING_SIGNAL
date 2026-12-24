@@ -80,3 +80,12 @@ strategies:
     stop_buffer_pct: 0.1        # stop this % below the Supertrend line
     target1_r: 2.0              # book 50% here; the rest trails the Supertrend line
     max_risk_pct: 15.0          # skip if the line is more than this % below the entry
+  liquidity_sweep:              # 19. Liquidity sweep (trend)
+    lookback: 20                # the low that is swept: lowest of this many days...
+    min_age: 5                  # ...and at least this many days old
+    min_close_pos: 0.5          # close in the upper half of the day's range
+    entry_buffer_pct: 0.1       # buy-stop this % above the signal day's high
+    stop_buffer_pct: 0.1        # stop this % below the sweep low
+    atr_mult: 3.0               # but never further than this many ATRs from the entry
+    target1_r: 2.0
+    target2_r: 3.0
