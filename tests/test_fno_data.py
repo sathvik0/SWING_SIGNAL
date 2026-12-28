@@ -318,6 +318,20 @@ def test_stock_missing_from_the_bundle_gets_its_price_from_the_delivery_file(sto
     assert fno.cash("ABC")["close"].tolist() == [200]  # the bundle's own price wins
 
 
+def test_prices_after_a_stock_left_fno_are_kept(store, cfg, tmp_path):
+    """OLD had futures on 8 Jan and none from 9 Jan; its 9 Jan price must still load."""
+    d1, d2 = D(2024, 1, 8), D(2024, 1, 9)
+    files = {**day_files(d1), **day_files(d2)}
+    files["bundle", d2] = bundle(d2, [("ABC", 5, 5, 5, 5, 5, 5), ("OLD", 7, 7, 7, 7, 7, 7)])
+    fno = FnoStore(store.engine)
+    make_updater(store, cfg, files).update(start=d1, end=d2)
+    assert fno.cash("OLD").empty  # nothing says OLD was ever in F&O
+    (tmp_path / "uni" / "fno_past.txt").write_text("OLD\n")
+    make_updater(store, cfg, files).update(start=d1, end=d2, refetch=True)
+    assert fno.cash("OLD")["close"].tolist() == [7]
+    assert (tmp_path / "uni" / "fno_past.txt").read_text().split() == ["ABC", "OLD"]
+
+
 def test_oi_change_is_unknown_after_a_missing_day(fno):
     e = D(2024, 1, 25)
     save_fut(fno, D(2024, 1, 1), [("ABC", e, 1000)])

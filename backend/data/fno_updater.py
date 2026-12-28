@@ -37,6 +37,7 @@ from backend.data.updater import IST
 
 log = logging.getLogger(__name__)
 
+PAST_MEMBERS = "fno_past.txt"  # every stock ever seen in F&O, beside the universe files
 FINAL_AFTER_DAYS = 5  # a file still absent this long after its day is never coming
 PUBLISHED_FROM = dt.time(18, 0)  # nothing useful exists for today before this
 FINAL = ("ok", "missing", "holiday")
@@ -124,10 +125,16 @@ class FnoUpdater:
             log.warning("symbol changes not refreshed: %s", e)
 
     def _keep(self) -> set[str]:
-        """Stocks whose cash and delivery rows are stored: anything ever in F&O (added to as
-        older files are read) and today's Nifty 500, under all their past names."""
+        """Stocks whose cash and delivery rows are stored: anything ever in F&O and today's
+        Nifty 500, under all their past names.
+
+        Files load newest first, so on a first load a stock that left F&O for good would only
+        become known once its later prices had been passed over. PAST_MEMBERS lists those
+        stocks up front."""
+        seed = self.cfg.path(self.cfg.data.universes_dir) / PAST_MEMBERS
+        past = set(seed.read_text(encoding="utf-8").split()) if seed.exists() else set()
         return self.fno.alias_names(
-            self.fno.ever_members() | set(self.prices.get_symbols("nifty500")))
+            past | self.fno.ever_members() | set(self.prices.get_symbols("nifty500")))
 
     def _store_day(self, day: dt.date, files: dict[str, RawFile], keep: set[str],
                    cal: set[dt.date], rep: FnoReport) -> None:
@@ -210,7 +217,9 @@ class FnoUpdater:
             else:
                 rep.problems.append(f"{p.name}: not a file name NSE uses, skipped")
         keep = self._keep()
-        for day, _, source, p in sorted(found, key=lambda x: (-x[0].toordinal(), x[1])):
+        # all futures files first: they decide which stocks' prices to keep
+        for day, _, source, p in sorted(found, key=lambda x: (x[2] != "fo", -x[0].toordinal(),
+                                                              x[1])):
             self.store_file(source, day, RawFile("ok", p.name, p.read_bytes()), keep, rep,
                             origin="manual")
         self.fno.clear_cache()
@@ -225,8 +234,12 @@ class FnoUpdater:
         if len(syms) < self.cfg.fno.min_members:
             return 0
         info = self.prices.symbol_info()
-        path = self.cfg.path(self.cfg.data.universes_dir) / f"{FNO_UNIVERSE}.csv"
-        path.parent.mkdir(parents=True, exist_ok=True)
+        folder = self.cfg.path(self.cfg.data.universes_dir)
+        folder.mkdir(parents=True, exist_ok=True)
+        path, seed = folder / f"{FNO_UNIVERSE}.csv", folder / PAST_MEMBERS
+        past = set(seed.read_text(encoding="utf-8").split()) if seed.exists() else set()
+        seed.write_text("\n".join(sorted(past | self.fno.ever_members())) + "\n",
+                        encoding="utf-8")
         with path.open("w", newline="", encoding="utf-8") as fh:
             w = csv.writer(fh, lineterminator="\n")
             w.writerow(["Company Name", "Industry", "Symbol", "Series", "ISIN Code"])
