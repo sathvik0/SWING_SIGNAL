@@ -220,8 +220,10 @@ def _features(f: pd.DataFrame, day: pd.Timestamp, regime: str) -> dict:
 
 # ------------------------------------------------------------------ cache + settings log
 def settings_key(strat: FnoStrategy, cfg: AppConfig) -> str:
+    # 10 and 10.0 are the same setting
+    params = {k: float(v) if type(v) is int else v for k, v in strat.params.items()}
     blob = json.dumps({
-        "v": VERSION, "s": strat.key, "p": strat.params, "cap": cfg.fno.backtest_capital,
+        "v": VERSION, "s": strat.key, "p": params, "cap": cfg.fno.backtest_capital,
         "f": cfg.fno.futures.model_dump(mode="json"), "c": CHARGES_FILE.read_text("utf-8"),
     }, sort_keys=True, default=str)
     return hashlib.sha1(blob.encode()).hexdigest()[:12]

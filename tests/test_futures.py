@@ -385,7 +385,7 @@ def test_settings_are_counted_once_each(tmp_path, monkeypatch):
     cfg = AppConfig()
     monkeypatch.setattr(fr, "report_dir", lambda cfg: tmp_path)
     rep = {"profiles": {"swing": {"sides": {"all": {"tuning": {"trades": 0}}}}}}
-    for p in ({}, {}, {"min_volume_x": 3.0}):
+    for p in ({}, {}, {"squeeze_pct": 10}, {"squeeze_pct": 10.0}, {"min_volume_x": 3.0}):
         fr.log_settings(SqueezeOI(p), cfg, rep)
     assert fr.tried(cfg, "squeeze_oi") == 2
 
