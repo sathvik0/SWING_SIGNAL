@@ -35,8 +35,18 @@ backtest:
   oos_degradation_flag_pct: 50  # flag if OOS expectancy falls more than this vs IS
   intraday_cost_pct: 0.1        # day trades, round trip: brokerage + STT + charges + slippage
 
+fno:                            # futures OI, delivery %, ban list, corporate actions (NSE)
+  enabled: true
+  history_years: 10
+  requests_per_second: 3.0      # rate limit towards NSE
+  workers: 4
+  vix_symbol: "^INDIAVIX"
+  backtest_capital: 5000000     # ₹, futures backtests only (one lot rarely fits 1% of ₹10 lakh);
+                                # everything else keeps using sizing.capital
+
 schedule:
   eod_time: "16:30"
+  fno_time: "00:30"             # Tue-Sat, for the day before: delivery data arrives about 23:55
   intraday_every_min: 5         # day-trading update + alerts in market hours; 0 = off
   timezone: Asia/Kolkata
 

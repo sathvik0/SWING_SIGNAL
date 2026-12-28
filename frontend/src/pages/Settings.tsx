@@ -36,7 +36,7 @@ export default function Settings() {
           Market filter: only scan when Nifty 50 is above its 200 DMA (mean-reversion strategies always require it)</label>
         <label className="block text-sm">Universe
           <select className="input mt-1 w-full" value={s.universe} onChange={(e) => setS({ ...s, universe: e.target.value })}>
-            {["nifty50", "nifty100", "nifty200", "nifty500", "watchlist"].map((u) => <option key={u}>{u}</option>)}
+            {[["nifty50", "Nifty 50"], ["nifty100", "Nifty 100"], ["nifty200", "Nifty 200"], ["nifty500", "Nifty 500"], ["fno", "F&O stocks"], ["watchlist", "My watchlist"]].map(([u, label]) => <option key={u} value={u}>{label}</option>)}
           </select></label>
       </div>
       <div className="flex items-center gap-3"><button className="btn" onClick={submit}>Save</button><span className="muted text-sm">{msg}</span></div>

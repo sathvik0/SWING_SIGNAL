@@ -30,7 +30,7 @@ export type Run = { scope: Scope; started: number; id?: number; job?: string; st
 /** Workflow step names in plain words. */
 const STEPS: Record<string, string> = {
   Tests: "Running the checks", "Day-trading update only": "Updating day trading",
-  "Daily pipeline": "Downloading prices and scanning", "Build site": "Building the site",
+  "F&O and delivery files": "Downloading F&O and delivery data", "Daily pipeline": "Downloading prices and scanning", "Build site": "Building the site",
 };
 
 async function gh<T>(token: string, path: string, init?: RequestInit): Promise<T> {

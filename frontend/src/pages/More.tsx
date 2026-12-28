@@ -3,6 +3,7 @@ import { Link } from "react-router-dom";
 const ITEMS = [
   ["/settings", "Settings", "Your capital and risk per trade. These set every quantity on the site."],
   ["/market", "Market and scores", "Nifty chart, sector strength and how the top swing picks are scored."],
+  ["/coverage", "Data coverage", "Which days of prices, futures open interest and delivery data are loaded, and any gaps."],
   ["/model", "Probability model", "The machine-learning test, and why its numbers stay hidden."],
   ["/lab", "Backtest lab", "Try a swing strategy with your own settings. Needs the full app."],
 ] as const;

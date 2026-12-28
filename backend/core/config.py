@@ -51,8 +51,21 @@ class BacktestConfig(BaseModel):
     intraday_cost_pct: float = 0.1  # round trip for day trades: brokerage, STT, charges, slippage
 
 
+class FnoConfig(BaseModel):
+    """F&O, delivery and corporate-action files from NSE's archive."""
+
+    enabled: bool = True
+    history_years: float = 10
+    requests_per_second: float = 3.0
+    workers: int = 4
+    min_members: int = 50  # fewer stocks than this in a file means it is broken
+    vix_symbol: str = "^INDIAVIX"
+    backtest_capital: float = 5_000_000  # ₹, futures backtests only
+
+
 class ScheduleConfig(BaseModel):
     eod_time: str = "16:30"
+    fno_time: str = "00:30"  # after midnight: NSE publishes delivery data about 23:55
     timezone: str = "Asia/Kolkata"
     intraday_every_min: int = 5  # day-trading update in market hours; 0 = off
 
@@ -75,6 +88,7 @@ class AppConfig(BaseModel):
     filters: FilterConfig = Field(default_factory=FilterConfig)
     sizing: SizingConfig = Field(default_factory=SizingConfig)
     backtest: BacktestConfig = Field(default_factory=BacktestConfig)
+    fno: FnoConfig = Field(default_factory=FnoConfig)
     schedule: ScheduleConfig = Field(default_factory=ScheduleConfig)
     llm: LLMConfig = Field(default_factory=LLMConfig)
     ml: MLConfig = Field(default_factory=MLConfig)

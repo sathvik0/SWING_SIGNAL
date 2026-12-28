@@ -101,6 +101,9 @@ def run_daily(
         udir = cfg.path(cfg.data.universes_dir)
         sync_universes_to_db(store, udir)
         symbols = [m.symbol for m in load_universe(udir, universe)]
+        if cfg.fno.enabled:  # F&O stocks outside the index, and India VIX
+            symbols = list(dict.fromkeys(
+                [*symbols, *store.get_symbols("fno"), cfg.fno.vix_symbol]))
         rep = DataUpdater(make_provider(cfg), store, cfg.data).update(symbols, universe)
         log.info("data update: %s", rep.summary())
 
@@ -255,6 +258,10 @@ def run_daily(
             "signals": sig_by_sym.get(sym, []), "past_trades": past[:60],
             "past_summary": _past_summary(past),
         })
+    if cfg.fno.enabled:
+        from backend.data.coverage import build_coverage
+
+        write_json(out / "coverage.json", build_coverage(store, cfg))
     day = None
     if intraday:
         try:

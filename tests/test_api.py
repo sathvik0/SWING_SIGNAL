@@ -35,6 +35,12 @@ def test_read_endpoints(client):
     assert client.get("/api/backtests/..%2Fsecrets").status_code in (400, 404)
 
 
+def test_coverage_endpoint(client, tmp_path):
+    assert client.get("/api/coverage").status_code == 404  # not built yet
+    (tmp_path / "snapshot" / "coverage.json").write_text(json.dumps({"gaps_total": 3}))
+    assert client.get("/api/coverage").json() == {"gaps_total": 3}
+
+
 def test_settings_round_trip(client):
     s = client.get("/api/settings").json()
     s["capital"], s["risk_pct"] = 500000, 0.5
