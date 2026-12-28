@@ -14,6 +14,7 @@ done on the way out:
 from __future__ import annotations
 
 import datetime as dt
+import itertools
 import math
 from collections.abc import Iterable
 from functools import cached_property
@@ -31,9 +32,10 @@ from backend.core.models import (
     NseDelivery,
     NseFile,
     NseMeeting,
+    Price,
     SymbolChange,
 )
-from backend.data.cleaning import detect_unadjusted_actions
+from backend.data.cleaning import COMMON_RATIOS, detect_unadjusted_actions
 from backend.data.store import _insert
 
 CASH_COLUMNS = ["open", "high", "low", "close", "prev_close", "volume", "turnover"]
@@ -229,6 +231,10 @@ class FnoStore:
             symbol, before = hit.iloc[-1]["old"], start
             seen.add(symbol)
 
+    def has_symbol_changes(self) -> bool:
+        with self.engine.connect() as conn:
+            return conn.execute(select(SymbolChange.old).limit(1)).first() is not None
+
     def alias_names(self, symbols: Iterable[str]) -> set[str]:
         return {a for s in symbols for a, _, _ in self.aliases(s)}
 
@@ -252,6 +258,20 @@ class FnoStore:
         return d
 
     # ------------------------------------------------------------------ corporate actions
+    def prices_fit_futures(self, day: dt.date, prices: pd.DataFrame) -> bool:
+        """Are these cash prices from `day`? Near-month futures close within a percent or so
+        of the share, so a file holding another day's prices stands out."""
+        q = select(FnoFuture.symbol, FnoFuture.expiry, FnoFuture.close).where(
+            FnoFuture.date == day, FnoFuture.contracts > 0)
+        with self.engine.connect() as conn:
+            f = pd.DataFrame(conn.execute(q).all(), columns=["symbol", "expiry", "fut"])
+        f = f.sort_values("expiry").drop_duplicates("symbol")
+        both = f.merge(prices[["symbol", "close"]], on="symbol")
+        if len(both) < 20:
+            return True  # nothing to compare with
+        off = (both["fut"].astype(float) / both["close"].astype(float) - 1).abs()
+        return bool(off.median() < 0.03)
+
     def split_factors(self, symbol: str) -> pd.Series:
         """Split/bonus multipliers by ex-date (2.0 for a 1:1 bonus); see split_table."""
         return self.split_table(symbol)["factor"]
@@ -265,22 +285,31 @@ class FnoStore:
                    split ratio and, for F&O stocks, open interest grew by the same ratio
         """
         a = self._load_actions(symbol)
+        demergers = list(a.loc[a["kind"] == "demerger", "ex_date"])
         a = a[a["factor"].notna()]
         px = self._load(NseCash, ["date", "open", "high", "low", "close", "volume"], symbol)
         px = px.drop_duplicates("date").set_index("date").sort_index().astype(float)
         out: dict[pd.Timestamp, float] = {}
         for ex, g in a.groupby("ex_date"):
-            # the same action is often listed with two spellings; different kinds multiply
+            # A split and a bonus on one day multiply. The same action can be listed twice,
+            # sometimes with a wrong ratio first, so try each and see which the price fits.
             g = g[~((g["kind"] != "split+bonus") & (g["kind"] == "split+bonus").any())]
-            f = float(g.drop_duplicates("kind")["factor"].prod())
+            options = {math.prod(c) for c in itertools.product(
+                *(set(k["factor"].astype(float)) for _, k in g.groupby("kind")))}
             before, after = px[px.index < ex], px[px.index >= ex]
             if before.empty or after.empty or (after.index[0] - ex).days > 10:
                 continue
             seen = before["close"].iloc[-1] / after["open"].iloc[0]
-            if abs(math.log(seen / f)) < abs(math.log(f)) / 2:
+            f = min(options, key=lambda x: abs(math.log(seen / x)))
+            size = abs(math.log(f))
+            # a 1:10 bonus moves the price 9%, not much more than an ordinary day can hide
+            if abs(math.log(seen / f)) < max(size / 2, min(0.08, 0.85 * size)):
                 out[after.index[0]] = f
         table = {ex: (f, "announced") for ex, f in out.items()}
-        for ex, f in detect_unadjusted_actions(px):
+        found = dict(detect_unadjusted_actions(px))
+        for ex, f in {**self._splits_yahoo_knows(symbol, px), **found}.items():
+            if any(abs((ex - d).days) <= 10 for d in demergers):
+                continue  # value left the company; the shares were not divided
             if (ex - px.index[px.index < ex][-1]).days > 10:
                 continue  # trading was suspended or data is missing: not an overnight move
             if all(abs((ex - x).days) > 10 for x in out) and self._oi_scaled(symbol, ex, f):
@@ -288,6 +317,31 @@ class FnoStore:
         t = pd.DataFrame.from_dict(table, orient="index", columns=["factor", "source"])
         t.index = pd.DatetimeIndex(t.index)
         return t.astype({"factor": float}).sort_index()
+
+    def _splits_yahoo_knows(self, symbol: str, px: pd.DataFrame) -> dict[pd.Timestamp, float]:
+        """Overnight drops of 30%+ that Yahoo's split-adjusted series does not show, by a
+        standard ratio. Catches splits whose opening price was too far off to recognise
+        (360 ONE, Mar 2023: 4 for 1, opened 11% above the new level)."""
+        drop = px["close"].shift() / px["close"]
+        days = drop.index[(drop > 1.4) | (drop < 1 / 1.4)]
+        if days.empty:
+            return {}
+        q = select(Price.date, Price.close).where(Price.symbol == symbol)
+        with self.engine.connect() as conn:
+            y = pd.DataFrame(conn.execute(q).all(), columns=["date", "close"])
+        if y.empty:
+            return {}
+        y = pd.Series(y["close"].astype(float).to_numpy(), pd.to_datetime(y["date"])).sort_index()
+        out = {}
+        for d in days:
+            before = px.index[px.index < d][-1]
+            if d in y.index and before in y.index:
+                step = float(drop[d] / (y[before] / y[d]))
+                nice = min((r for c in COMMON_RATIOS for r in (c, 1 / c)),
+                           key=lambda r: abs(step / r - 1))
+                if abs(step / nice - 1) < 0.02:
+                    out[d] = nice
+        return out
 
     def _oi_scaled(self, symbol: str, ex: pd.Timestamp, factor: float) -> bool:
         """Did shares in open interest grow by about `factor` overnight? True when the stock

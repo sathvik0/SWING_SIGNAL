@@ -23,7 +23,7 @@ def build_coverage(store: PriceStore, cfg: AppConfig,
     fno = FnoStore(store.engine)
     up = FnoUpdater(store, cfg, now=now)
     target = up.days()
-    start, end = target[-1], target[0]
+    start, end = target[-1], up.last_day
     files = fno.files()
     files = files[(files["date"] >= start) & (files["date"] <= end)]
     sources, grid, gaps = [], {}, []

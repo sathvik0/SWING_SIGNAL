@@ -268,7 +268,8 @@ python -m backend.data.fno_cli status                  # what is loaded, where t
 python -m backend.data.fno_cli import my-folder        # NSE files downloaded by hand
 ```
 
-The first full load is about 10,000 small files at 3 a second: roughly an hour and a half.
+The first full load is about 10,000 small files at 3 a second: a little over an hour, and
+about 480 MB in the database.
 **More → Data coverage** shows progress and every gap by date and source.
 
 - **Timing.** NSE publishes futures data around 19:30 IST and delivery data around 23:55, so
@@ -283,8 +284,12 @@ The first full load is about 10,000 small files at 3 a second: roughly an hour a
   and open interest together, and listed on the coverage page.
 - **Lot sizes** are printed in the files from July 2024. Before that they are worked out from
   traded value and open interest, and left blank if more than one size would fit.
+- **Weekend sessions** (Diwali, Budget day, drills) are found by asking NSE about every
+  weekend day once.
 - **Holidays.** NSE sometimes puts the previous day's file up again under a holiday's name.
-  Every file's own date is checked, so a day is never counted twice.
+  Every file's own date is checked, so a day is never counted twice. The cash price file has no
+  date inside, so it is compared with that day's futures prices (NSE's file for 2 Jan 2018
+  holds 2019 prices; the older price file is used instead).
 
 Settings are under `fno:` in `config.yaml`. `backtest_capital` (₹50 lakh) is for futures
 backtests only; everything else uses `sizing.capital`.

@@ -88,6 +88,7 @@ _NAME_PATTERNS = [
     ("delivery", re.compile(r"^sec_bhavdata_full_(\d{8})\.csv$", re.I), "%d%m%Y"),
     ("delivery", re.compile(r"^MTO_(\d{8})\.DAT$", re.I), "%d%m%Y"),
     ("bundle", re.compile(r"^PR(\d{6})\.zip$", re.I), "%d%m%y"),
+    ("bundle", re.compile(r"^cm(\d{2}[A-Z]{3}\d{4})bhav\.csv(\.zip)?$", re.I), "%d%b%Y"),
     ("ban", re.compile(r"^fo_secban_(\d{8})\.csv$", re.I), "%d%m%Y"),
 ]
 
@@ -115,12 +116,21 @@ class NSEArchive:
         self.sleep = sleep
 
     def fetch(self, source: str, day: dt.date) -> RawFile:
-        last = RawFile("missing", "", detail="NSE has no such file")
+        odd = None
         for url in candidate_urls(source, day):
-            last = self._get(url)
-            if last.status != "missing":
-                return last
-        return last
+            f = self._get(url)
+            if f.status == "ok" and f.name.endswith(".csv") and f.content.startswith(b"PK"):
+                # 8 Aug 2022: an Excel file under a .csv name; the other format is fine
+                odd = RawFile("error", f.name, detail="an Excel file, not a CSV")
+            elif f.status != "missing":
+                return f
+        return odd or RawFile("missing", "", detail="NSE has no such file")
+
+    def fetch_plain_prices(self, day: dt.date) -> RawFile:
+        """NSE's older cash bhavcopy: prices only. Stands in for a bundle with wrong contents."""
+        mon = day.strftime("%b").upper()
+        return self._get(f"{HOST}/content/historical/EQUITIES/{day:%Y}/{mon}/"
+                         f"cm{day:%d}{mon}{day:%Y}bhav.csv.zip")
 
     def fetch_symbol_changes(self) -> RawFile:
         return self._get(f"{HOST}/content/equities/symbolchange.csv")
@@ -259,8 +269,9 @@ def parse_delivery(content: bytes, day: dt.date, name: str = "delivery") -> pd.D
         d = d.rename(columns={"SYMBOL": "symbol", "SERIES": "series",
                               "TTL_TRD_QNTY": "traded_qty", "DELIV_QTY": "deliv_qty"})
     elif "Delivery Position" in text[:300]:
-        m = re.search(r"Trade Date <(\d{2}-[A-Z]{3}-\d{4})>", text[:600], re.I)
-        stamp = pd.to_datetime(m.group(1), format="%d-%b-%Y") if m else pd.NaT
+        # the header record "10,MTO,28032019,..."; the wordier date line is often misprinted
+        m = re.search(r"^10,MTO,(\d{8}),", text[:600], re.M)
+        stamp = pd.to_datetime(m.group(1), format="%d%m%Y") if m else pd.NaT
         rows = [x for x in (ln.split(",") for ln in text.splitlines() if ln.startswith("20,"))
                 if len(x) >= 6]
         d = pd.DataFrame([(x[2], x[3], x[4], x[5]) for x in rows],
@@ -309,11 +320,13 @@ def parse_ban(content: bytes, day: dt.date, name: str = "ban list") -> list[str]
     """Symbols in the F&O ban period on trade date `day` (NSE publishes it the evening
     before, so it is known before that day's open)."""
     lines = [ln.strip() for ln in content.decode("latin1").splitlines() if ln.strip()]
-    m = re.search(r"Trade Date (\d{2}-[A-Z]{3}-\d{4})", lines[0], re.I) if lines else None
+    # the month is sometimes written out ("01-JUNE-2017")
+    m = re.search(r"Trade Date (\d{2}-[A-Z]{3})[A-Z]*(-\d{4})", lines[0], re.I) if lines else None
     if not m:
         raise ParseError(f"{name}: not a ban list")
-    if dt.datetime.strptime(m.group(1).title(), "%d-%b-%Y").date() != day:
-        raise WrongDay(f"{name}: file is for {m.group(1)}, expected {day}")
+    stamp = "".join(m.groups()).title()
+    if dt.datetime.strptime(stamp, "%d-%b-%Y").date() != day:
+        raise WrongDay(f"{name}: file is for {stamp}, expected {day}")
     return [p[1].strip() for ln in lines[1:] if len(p := ln.split(",")) >= 2 and p[1].strip()]
 
 
@@ -330,7 +343,29 @@ class Bundle:
     meetings: pd.DataFrame  # symbol, meeting_date, purpose, results
 
 
+def parse_plain_prices(content: bytes, day: dt.date, name: str = "bhavcopy") -> Bundle:
+    """The older cash bhavcopy (cmDDMMMYYYYbhav.csv): prices, no corporate actions."""
+    d = _open_table(content, name).rename(columns={
+        "SYMBOL": "symbol", "SERIES": "series", "PREVCLOSE": "prev_close", "OPEN": "open",
+        "HIGH": "high", "LOW": "low", "CLOSE": "close", "TOTTRDQTY": "volume",
+        "TOTTRDVAL": "turnover"})
+    if "TIMESTAMP" not in d.columns or d.empty:
+        raise ParseError(f"{name}: unexpected price columns")
+    stamp = _dates(d["TIMESTAMP"].iloc[:1]).iloc[0]
+    if pd.isna(stamp) or stamp.date() != day:
+        raise WrongDay(f"{name}: file is for {stamp}, expected {day}")
+    cols = ["open", "high", "low", "close", "prev_close", "volume", "turnover"]
+    d = _one_series(d)
+    d[cols] = d[cols].apply(pd.to_numeric, errors="coerce")
+    d = d[d["close"].gt(0) & d["volume"].gt(0)]
+    return Bundle(prices=d[["symbol", *cols]].reset_index(drop=True),
+                  actions=pd.DataFrame(columns=["symbol", "ex_date", "purpose", "kind", "factor"]),
+                  meetings=pd.DataFrame(columns=["symbol", "meeting_date", "purpose", "results"]))
+
+
 def parse_bundle(content: bytes, day: dt.date, name: str = "PR bundle") -> Bundle:
+    if name.lower().startswith("cm"):
+        return parse_plain_prices(content, day, name)
     try:
         z = zipfile.ZipFile(io.BytesIO(content))
     except zipfile.BadZipFile as e:
@@ -387,8 +422,9 @@ def classify_action(purpose: str) -> tuple[str, float | None]:
     each old share became that many new ones. None when there is no multiplier."""
     p = purpose.upper()
     factor, kind = 1.0, None
-    if "BON" in p and "DEB" not in p and (m := re.search(rf"BON\w*\D{{0,20}}{_NUM}\s*:\s*{_NUM}",
-                                                        p)):
+    # bonus debentures or preference shares leave the number of ordinary shares unchanged
+    m = re.search(rf"BON\w*\D{{0,20}}{_NUM}\s*:\s*{_NUM}", p)
+    if m and not re.search("DEB|PREF|NCRPS", p):
         a, b = float(m.group(1)), float(m.group(2))
         if a > 0 and b > 0:
             factor, kind = factor * (a + b) / b, "bonus"
@@ -401,7 +437,7 @@ def classify_action(purpose: str) -> tuple[str, float | None]:
             kind = "split" if kind is None else "split+bonus"
     if kind and factor != 1.0:
         return kind, round(factor, 6)
-    if re.search(r"DEMERG|SCHEME|ARRANGEMENT|SPIN", p):
+    if re.search(r"DE-?MERG|SCHEME|ARRANGEMENT|SPIN", p):
         return "demerger", None
     if "RIGHT" in p:
         return "rights", None

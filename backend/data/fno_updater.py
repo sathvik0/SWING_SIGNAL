@@ -75,7 +75,8 @@ class FnoUpdater:
         return {d.date() for d in self.prices.load(self.cfg.data.index_symbol).index}
 
     def days(self, start: dt.date | None = None, end: dt.date | None = None) -> list[dt.date]:
-        """Newest first: every weekday, plus the special weekend sessions."""
+        """Days NSE should have files for, newest first: every weekday, plus weekend sessions
+        the index series knows about. Others are found by `_weekend_probes`."""
         end = min(end or self.last_day, self.last_day)
         start = start or self.last_day - dt.timedelta(
             days=round(self.cfg.fno.history_years * 365.25))
@@ -83,6 +84,17 @@ class FnoUpdater:
         n = (end - start).days
         every = (end - dt.timedelta(days=i) for i in range(n + 1))
         return [d for d in every if d.weekday() < 5 or d in cal]
+
+    def _weekend_probes(self, start: dt.date | None, end: dt.date | None) -> set[dt.date]:
+        """NSE sometimes trades on a weekend (Diwali, Budget day, drills), and Yahoo's index
+        series often lacks those days. Skipping one would make the next day's OI change and
+        returns cover two sessions, so each weekend day gets one request to find out."""
+        end = min(end or self.last_day, self.last_day)
+        start = start or self.last_day - dt.timedelta(
+            days=round(self.cfg.fno.history_years * 365.25))
+        cal = self._calendar()
+        every = (end - dt.timedelta(days=i) for i in range((end - start).days + 1))
+        return {d for d in every if d.weekday() >= 5 and d not in cal}
 
     # ------------------------------------------------------------------ download
     def update(self, start: dt.date | None = None, end: dt.date | None = None,
@@ -92,7 +104,9 @@ class FnoUpdater:
         self._refresh_symbol_changes(rep)
         done = set() if refetch else {
             (f.source, f.date) for f in self.fno.files().itertuples() if f.status in FINAL}
-        todo = [(d, [s for s in SOURCES if (s, d) not in done]) for d in self.days(start, end)]
+        probes = self._weekend_probes(start, end)
+        days = sorted({*self.days(start, end), *probes}, reverse=True)
+        todo = [(d, [s for s in SOURCES if (s, d) not in done]) for d in days]
         todo = [(d, srcs) for d, srcs in todo if srcs]
         keep = self._keep()
         cal = self._calendar()
@@ -103,9 +117,18 @@ class FnoUpdater:
                     rep.left = sum(len(s) for _, s in todo[i:])
                     break
                 part = todo[i:i + step]
-                got = {(d, s): pool.submit(self.archive.fetch, s, d) for d, ss in part for s in ss}
+                got = {(d, s): pool.submit(self.archive.fetch, s, d) for d, ss in part
+                       for s in ss if d not in probes or s == "fo" or "fo" not in ss}
                 for d, ss in part:
-                    self._store_day(d, {s: got[d, s].result() for s in ss}, keep, cal, rep)
+                    if d in probes and "fo" in ss and got[d, "fo"].result().status != "ok":
+                        if got[d, "fo"].result().status == "missing" and (
+                                self.today - d).days >= 2:
+                            for s in ss:
+                                self.fno.log_file(s, d, "holiday", 0, "")
+                        continue  # closed, or too early to tell: asked again next time
+                    files = {s: got[d, s].result() if (d, s) in got else self.archive.fetch(s, d)
+                             for s in ss}
+                    self._store_day(d, files, keep, cal, rep)
                 if i and i % 200 == 0:
                     log.info("F&O data: back to %s (%d of %d days)", part[-1][0], i, len(todo))
         self.fno.clear_cache()
@@ -179,10 +202,22 @@ class FnoUpdater:
                 n = self.fno.save_ban(day, parse_ban(f.content, day, f.name))
             else:
                 b = parse_bundle(f.content, day, f.name)
+                if not self.fno.prices_fit_futures(day, b.prices):
+                    # 2 Jan 2018 holds the prices of 2 Jan 2019
+                    log.warning("%s: %s holds another day's prices", day, f.name)
+                    f = self.archive.fetch_plain_prices(day)
+                    if f.status != "ok":
+                        raise ParseError("prices do not match that day's futures")
+                    b = parse_bundle(f.content, day, f.name)
                 n = self.fno.save_cash(day, b.prices, keep)
                 self.fno.save_actions(b.actions, keep)
                 self.fno.save_meetings(day, b.meetings, keep)
         except WrongDay as e:
+            old = (self.today - day).days > FINAL_AFTER_DAYS
+            if origin == "download" and old:  # NSE will not replace it now
+                self.fno.log_file(source, day, "missing", 0, str(e), origin)
+                rep.counts["missing"] += 1
+                return False
             if origin == "manual":  # nothing to log: it says nothing about `day`
                 rep.problems.append(f"skipped {e}")
                 return False
@@ -207,6 +242,8 @@ class FnoUpdater:
         """Load files someone downloaded from NSE by hand (a file or a folder). They keep
         their original NSE names, which say what they are and for which day."""
         rep = FnoReport()
+        if not self.fno.has_symbol_changes():  # needed to recognise stocks under old names
+            self._refresh_symbol_changes(rep)
         files = sorted(p for p in path.rglob("*") if p.is_file()) if path.is_dir() else [path]
         found = []
         for p in files:

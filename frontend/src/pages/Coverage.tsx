@@ -98,7 +98,7 @@ export default function Coverage() {
         <h2 className="mb-1 font-semibold">F&O list changes since {longDay(c.fno.since)}</h2>
         <p><b>Joined:</b> {c.fno.joined.join(", ") || "none"}</p>
         <p><b>Left:</b> {c.fno.left.join(", ") || "none"}</p>
-        <p className="muted mt-1 text-xs">Backtests use the list as it was on each past day, including companies that have since left or been delisted.</p>
+        <p className="muted mt-1 text-xs">F&O backtests will use the list as it was on each past day, including companies that have since left or been delisted.</p>
       </section>
 
       <details className="card text-sm">

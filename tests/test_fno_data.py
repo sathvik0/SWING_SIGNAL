@@ -200,6 +200,8 @@ def test_delivery_old_and_new_formats():
     ("FV SPLIT RS.10 TO RS.5 AND BONUS 1:1", "split+bonus", 4.0),
     ("INTERIM DIVIDEND - RS 5 PER SHARE", "dividend", None),
     ("DEMERGER", "demerger", None),
+    ("DE-MERGER", "demerger", None),
+    ("SCH AGMT-BONUS NCRPS 4:1", "other", None),  # preference shares, not ordinary ones
     ("ANNUAL GENERAL MEETING", "other", None),
 ])
 def test_corporate_action_wording(text, kind, factor):
@@ -290,6 +292,28 @@ def test_a_crash_to_half_is_not_taken_for_a_split(fno):
     assert fno.cash("ABC")["close"].tolist() == [200, 200, 100]
 
 
+def test_a_demerger_is_not_taken_for_a_split(fno):
+    """Raymond, 14 May 2025: a third of the price was left after Raymond Realty split off."""
+    _bars_and_oi(fno, [(D(2025, 5, 12), 1560, 10), (D(2025, 5, 13), 1560, 10),
+                       (D(2025, 5, 14), 520, 30)])
+    fno.save_actions(pd.DataFrame([{"symbol": "ABC", "ex_date": pd.Timestamp(2025, 5, 14),
+                                    "purpose": "DEMERGER", "kind": "demerger", "factor": None}]))
+    assert fno.split_table("ABC").empty
+
+
+def test_unlisted_split_with_a_wild_open_is_found_through_yahoo(fno, store):
+    days = [D(2023, 3, 1), D(2023, 3, 2)]
+    for d, o, c in zip(days, (1730, 490), (1772, 441), strict=True):
+        fno.save_cash(d, pd.DataFrame([{"symbol": "ABC", "open": o, "high": o, "low": c,
+                                        "close": c, "prev_close": c, "volume": 9,
+                                        "turnover": 1.0}]))
+    assert fno.split_table("ABC").empty
+    y = pd.DataFrame({"open": 443.0, "high": 443.0, "low": 441.0, "close": [443.0, 441.0],
+                      "adj_close": [443.0, 441.0], "volume": 9}, index=pd.DatetimeIndex(days))
+    store.upsert_prices("ABC", y)
+    assert fno.split_factors("ABC").tolist() == [4.0]
+
+
 def test_demerger_day_has_no_oi_change(fno):
     _bars_and_oi(fno, [(D(2025, 1, 3), 480, 1000), (D(2025, 1, 6), 455, 400),
                        (D(2025, 1, 7), 455, 440)])
@@ -297,6 +321,26 @@ def test_demerger_day_has_no_oi_change(fno):
                                     "purpose": "DEMERGER", "kind": "demerger", "factor": None}]))
     chg = fno.open_interest("ABC")["oi_chg_pct"]
     assert math.isnan(chg.iloc[1]) and chg.iloc[2] == pytest.approx(10)
+
+
+def test_misprinted_nse_headers_are_still_read():
+    mto = (b"Security Wise Delivery Position\n10,MTO,28032019,1,1\n"
+           b"rade Date <28-MAR-2019>,Settlement Type <N>\n20,1,ABC,EQ,100,40,40.00\n")
+    assert nse.parse_delivery(mto, D(2019, 3, 28))["deliv_qty"].tolist() == [40]
+    text = b"Securities in Ban For Trade Date 01-JUNE-2017:\n1,RCOM\n"
+    assert nse.parse_ban(text, D(2017, 6, 1)) == ["RCOM"]
+    with pytest.raises(nse.WrongDay):
+        nse.parse_ban(text, D(2017, 6, 2))
+
+
+def test_excel_file_named_csv_falls_back_to_the_other_delivery_file(monkeypatch):
+    a = nse.NSEArchive()
+    got = {"sec_bhavdata_full_08082022.csv": RawFile("ok", "sec_bhavdata_full_08082022.csv", b"PK"),
+           "MTO_08082022.DAT": RawFile("ok", "MTO_08082022.DAT", b"x")}
+    monkeypatch.setattr(a, "_get", lambda url: got[url.rsplit("/", 1)[-1]])
+    assert a.fetch("delivery", D(2022, 8, 8)).name == "MTO_08082022.DAT"
+    got["MTO_08082022.DAT"] = RawFile("missing", "")
+    assert a.fetch("delivery", D(2022, 8, 8)).status == "error"
 
 
 def test_comma_inside_a_corporate_action_does_not_lose_the_file():
@@ -316,6 +360,58 @@ def test_stock_missing_from_the_bundle_gets_its_price_from_the_delivery_file(sto
     files["bundle", d] = day_files(d)["bundle", d]
     make_updater(store, cfg, files).update(start=d, end=d, refetch=True)
     assert fno.cash("ABC")["close"].tolist() == [200]  # the bundle's own price wins
+
+
+def test_weekend_session_is_found_without_the_index_calendar(store, fno, cfg):
+    fri, sat, mon = D(2024, 1, 5), D(2024, 1, 6), D(2024, 1, 8)
+    files = {**day_files(fri, 1000), **day_files(sat, 1500), **day_files(mon, 1500)}
+    make_updater(store, cfg, files).update(start=fri, end=mon)
+    assert {status_of(fno)[s, 6] for s in nse.SOURCES} == {"ok"}
+    assert fno.open_interest("ABC")["oi_chg_pct"].tolist()[1:] == [pytest.approx(50), 0]
+
+
+def test_old_delivery_file_with_another_days_data_is_a_final_gap(store, fno, cfg):
+    d = D(2024, 1, 2)
+    files = day_files(d)
+    files["delivery", d] = delivery(D(2024, 1, 1), [("ABC", "EQ", 7, 7)])
+    up = make_updater(store, cfg, files)
+    up.update(start=d, end=d)
+    assert status_of(fno)["delivery", 2] == "missing" and fno.delivery("ABC").empty
+    n = len(up.archive.calls)
+    up.update(start=d, end=d)
+    assert len(up.archive.calls) == n
+
+
+def test_bundle_with_another_years_prices_is_replaced(store, fno, cfg):
+    """2 Jan 2018: NSE's bundle holds the prices of 2 Jan 2019."""
+    d, names = D(2024, 1, 2), [f"S{i}" for i in range(25)]
+    files = day_files(d)
+    files["fo", d] = fo_new(d, [(n, E1, 200.0, 40, 250, 1000) for n in names])
+    files["bundle", d] = bundle(d, [(n, 120, 120, 120, 120, 120, 50) for n in names])
+    up = make_updater(store, cfg, files)
+    csv = "SYMBOL,SERIES,OPEN,HIGH,LOW,CLOSE,LAST,PREVCLOSE,TOTTRDQTY,TOTTRDVAL,TIMESTAMP\n"
+    csv += "".join(f"{n},EQ,199,199,199,199,199,198,60,11940,02-JAN-2024\n" for n in names)
+    up.archive.fetch_plain_prices = lambda day: RawFile("ok", "cm02JAN2024bhav.csv", csv.encode())
+    up.update(start=d, end=d)
+    assert status_of(fno)["bundle", 2] == "ok"
+    assert fno.cash("S3")["close"].tolist() == [199]
+
+    up.archive.fetch_plain_prices = lambda day: RawFile("missing", "")
+    up.update(start=d, end=d, refetch=True)
+    assert status_of(fno)["bundle", 2] == "error"
+
+
+def test_small_bonus_and_a_notice_listed_with_two_ratios(fno):
+    """City Union Bank, Jul 2017 and Jul 2018."""
+    _bars_and_oi(fno, [(D(2017, 7, 12), 183, 10), (D(2017, 7, 13), 173, 11),
+                       (D(2018, 7, 9), 187, 10), (D(2018, 7, 10), 183, 11)])
+    ex1, ex2 = pd.Timestamp(2017, 7, 13), pd.Timestamp(2018, 7, 10)
+    fno.save_actions(pd.DataFrame([
+        {"symbol": "ABC", "ex_date": ex1, "purpose": "BONUS 1:1", "kind": "bonus", "factor": 2.0},
+        {"symbol": "ABC", "ex_date": ex1, "purpose": "BONUS 1:10", "kind": "bonus", "factor": 1.1},
+        {"symbol": "ABC", "ex_date": ex2, "purpose": "BONUS 1:10", "kind": "bonus", "factor": 1.1},
+    ]))
+    assert fno.split_factors("ABC").to_dict() == {ex1: 1.1, ex2: 1.1}
 
 
 def test_prices_after_a_stock_left_fno_are_kept(store, cfg, tmp_path):
@@ -432,7 +528,8 @@ def test_update_stores_logs_gaps_and_resumes(store, fno, cfg):
     assert fno.members(D(2024, 1, 9)) == ["ABC"] and fno.banned(D(2024, 1, 9)) == ["ABC"]
     assert fno.delivery("ABC").loc["2024-01-09"] == pytest.approx(40)
     assert fno.cash("NOTFNO").empty  # only F&O and Nifty 500 stocks are kept
-    assert (D(2024, 1, 6)) not in {f.date for f in fno.files().itertuples()}  # Saturday
+    assert {st[x, 6] for x in nse.SOURCES} == {"holiday"}  # an ordinary Saturday...
+    assert [c for c in up.archive.calls if c[1] == D(2024, 1, 6)] == [("fo", D(2024, 1, 6))]
 
     # second run: only the unfinished pairs are asked for again, and they fill in
     files["delivery", D(2024, 1, 10)] = day_files(D(2024, 1, 10))["delivery", D(2024, 1, 10)]
