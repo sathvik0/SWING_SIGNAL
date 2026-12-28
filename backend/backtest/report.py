@@ -238,7 +238,7 @@ def main(argv: list[str] | None = None) -> int:
     args = ap.parse_args(argv)
     setup_logging()
     cfg = get_config()
-    strats = load_strategies(cfg.strategies)
+    strats = load_strategies(cfg.strategies, "cash")
     if args.strategy:
         strats = [s for s in strats if s.key in args.strategy]
     data = load_backtest_data(PriceStore(get_engine()), cfg, args.universe)

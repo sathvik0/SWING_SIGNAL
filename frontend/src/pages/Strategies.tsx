@@ -2,6 +2,7 @@ import { useState } from "react";
 import { Link } from "react-router-dom";
 import type { Intraday, StrategyCard } from "../api";
 import EquityChart from "../components/EquityChart";
+import { futVerdict, testYears } from "../components/Futures";
 import { CATEGORY_LABEL, Loading, VERDICT, num, pct, per1000, tone, useData } from "../lib";
 
 export default function Strategies() {
@@ -9,16 +10,20 @@ export default function Strategies() {
   const { data: d } = useData<Intraday>("intraday");
   const [tab, setTab] = useState<"swing" | "day">("swing");
   if (!data) return <Loading error={error} />;
-  const ranked = [...data.strategies].sort((a, b) => (a.rank ?? 99) - (b.rank ?? 99));
+  const futures = data.strategies.filter((s) => s.market === "futures");
+  const ranked = data.strategies.filter((s) => s.market !== "futures").sort((a, b) => (a.rank ?? 99) - (b.rank ?? 99));
   return (
     <div className="space-y-3">
       <h1 className="text-xl font-semibold">Strategies</h1>
       <div className="flex gap-1">
-        <button className={`chip ${tab === "swing" ? "chip-on" : ""}`} onClick={() => setTab("swing")}>Swing ({ranked.length})</button>
+        <button className={`chip ${tab === "swing" ? "chip-on" : ""}`} onClick={() => setTab("swing")}>Swing ({data.strategies.length})</button>
         <button className={`chip ${tab === "day" ? "chip-on" : ""}`} onClick={() => setTab("day")}>Day trading ({d ? Object.keys(d.setups).length : "…"})</button>
       </div>
       {tab === "day" && (d ? <DayList d={d} /> : <Loading />)}
-      {tab === "swing" && <><p className="muted text-sm">Best first, by average result per trade after costs (not by how often they win). About 10 years on today's Nifty 500 stocks, which makes the past look better than it was.</p>
+      {tab === "swing" && <>
+      {futures.length > 0 && <FuturesList list={futures} />}
+      <h2 className="pt-2 font-semibold">Shares, buy only</h2>
+      <p className="muted text-sm">Best first, by average result per trade after costs (not by how often they win). About 10 years on today's Nifty 500 stocks, which makes the past look better than it was.</p>
       <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-3">
         {ranked.map((s) => {
           const b = s.backtest;
@@ -51,6 +56,33 @@ export default function Strategies() {
         })}
       </div></>}
     </div>
+  );
+}
+
+function FuturesList({ list }: { list: StrategyCard[] }) {
+  return (
+    <section className="space-y-2">
+      <h2 className="font-semibold">Futures, buy and sell short</h2>
+      <p className="muted text-sm">F&amp;O stocks, tested on real futures prices with a ₹50 lakh account. The latest years are kept back for one final test. Not ranked against the share strategies below, which were tested differently.</p>
+      <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-3">
+        {list.map((s) => {
+          const b = s.backtest, v = futVerdict(b);
+          return (
+            <Link key={s.key} to={`/strategies/${s.key}`} className="card block hover:border-indigo-400">
+              <div className="flex items-start justify-between gap-2"><div className="font-semibold"><span className="muted">{s.number}.</span> {s.name}</div>{b && <span className={`shrink-0 ${v.cls}`}>{v.label}</span>}</div>
+              <div className="muted text-xs">{s.signals_today} signal{s.signals_today === 1 ? "" : "s"} today</div>
+              <p className="muted mt-1 text-xs">{s.description}</p>
+              {b ? <>
+                <div className="mt-2 text-sm">{testYears(b)[0]}: <b className={tone(b.is_expectancy_r)}>{per1000(b.is_expectancy_r)}</b></div>
+                <div className="text-sm">{testYears(b)[1]}: <b className={tone(b.oos_expectancy_r)}>{per1000(b.oos_expectancy_r)}</b></div>
+                <EquityChart data={s.equity_curve} height={70} compact />
+                <div className="muted text-[11px]">Held up to 10 days: {b.trades.toLocaleString("en-IN")} trades, won {pct(b.win_rate, 0)}, worst fall {pct(b.max_drawdown_pct, 0)}</div>
+              </> : <div className="muted mt-2 text-xs">Not tested yet: the full futures history has to be loaded first.</div>}
+            </Link>
+          );
+        })}
+      </div>
+    </section>
   );
 }
 

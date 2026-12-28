@@ -179,6 +179,20 @@ def volume_ratio(volume: pd.Series, n: int = 50) -> pd.Series:
     return volume / volume_avg(volume, n).replace(0, np.nan)
 
 
+def vs_prior_avg(s: pd.Series, n: int = 20) -> pd.Series:
+    """Today's value as a multiple of the average of the n days before it."""
+    _check_n(n)
+    base = s.shift(1).rolling(n, min_periods=n).mean()
+    return s / base.where(base > 0)
+
+
+def rolling_pct_rank(s: pd.Series, n: int) -> pd.Series:
+    """Where today's value stands among the last n values, itself included: 1/n = lowest,
+    1.0 = highest."""
+    _check_n(n)
+    return s.rolling(n, min_periods=n).rank(pct=True)
+
+
 def turnover_avg(close: pd.Series, volume: pd.Series, n: int = 20) -> pd.Series:
     """Average daily traded value in ₹ (close * volume), including today."""
     return sma(close * volume, n)

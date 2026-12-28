@@ -1,0 +1,56 @@
+[
+ {
+  "key": "f0b507b792bc",
+  "strategy": "squeeze_oi",
+  "first_run": "2026-12-28",
+  "params": {
+   "bb_period": 20,
+   "bb_k": 2.0,
+   "squeeze_lookback": 126,
+   "squeeze_pct": 10,
+   "squeeze_recent_days": 5,
+   "min_volume_x": 2.0,
+   "min_oi_chg_pct": 3.0
+  },
+  "settings": {
+   "risk_pct": 1.0,
+   "max_open_positions": 10,
+   "max_exposure_x": 3.0,
+   "stop_atr": 1.5,
+   "trail_atr": 3.0,
+   "slippage_bps": 5.0,
+   "roll_sessions": 2,
+   "min_avg_turnover_cr": 25.0,
+   "exclude_banned": true,
+   "skip_results_days": 0,
+   "nifty_dma": 0,
+   "start": "2017-01-01",
+   "tune_end": "2022-12-31",
+   "validation_end": "2024-12-31"
+  },
+  "holding": [
+   "short",
+   "swing",
+   "positional_ema",
+   "positional_atr"
+  ],
+  "tuning": {
+   "short": {
+    "trades": 923,
+    "expectancy_r": 0.036
+   },
+   "swing": {
+    "trades": 917,
+    "expectancy_r": 0.075
+   },
+   "positional_ema": {
+    "trades": 896,
+    "expectancy_r": 0.023
+   },
+   "positional_atr": {
+    "trades": 887,
+    "expectancy_r": 0.0
+   }
+  }
+ }
+]

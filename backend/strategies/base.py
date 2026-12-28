@@ -56,10 +56,15 @@ class Signal:
     entry_type: Literal["stop", "open", "close"] = "stop"
     valid_days: int = 1
     features: dict[str, Any] = field(default_factory=dict)
+    direction: Literal["long", "short"] = "long"
+
+    @property
+    def side(self) -> int:
+        return 1 if self.direction == "long" else -1
 
     @property
     def risk_per_share(self) -> float:
-        return self.entry_trigger - self.stop
+        return (self.entry_trigger - self.stop) * self.side
 
     def to_dict(self) -> dict[str, Any]:
         d = asdict(self)
@@ -108,6 +113,9 @@ class Strategy(ABC):
     key: ClassVar[str]  # stable id used in config.yaml and URLs, e.g. "darvas_box"
     name: ClassVar[str]
     category: ClassVar[Category]
+    # "cash": shares, long only, tested by backtest/engine.py on daily share prices.
+    # "futures": F&O stocks, long and short, tested by backtest/futures.py (see fno_base.py)
+    market: ClassVar[Literal["cash", "futures"]] = "cash"
     description: ClassVar[str]
     rules: ClassVar[list[str]] = []
     default_params: ClassVar[dict[str, Any]] = {}
@@ -145,6 +153,7 @@ class Strategy(ABC):
     def info(self) -> dict[str, Any]:
         return {
             "number": self.number, "key": self.key, "name": self.name, "category": self.category,
-            "description": self.description, "rules": self.rules, "params": self.params,
+            "market": self.market, "description": self.description,
+            "rules": self.rules, "params": self.params,
             "exit_plan": asdict(self.exit_plan()),
         }

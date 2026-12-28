@@ -38,6 +38,7 @@ on:
       - "scripts/**"
       - "config.yaml"
       - "data/universes/**"
+      - "data/fno_backtest/**"
       - ".github/workflows/refresh-site.yml"
 
 permissions:

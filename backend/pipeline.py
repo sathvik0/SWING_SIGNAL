@@ -28,6 +28,7 @@ from backend.backtest.data import load_backtest_data
 from backend.backtest.report import load_all_reports, load_trades, rank_key, run_all
 from backend.core.config import AppConfig, get_config
 from backend.data.store import PriceStore
+from backend.futures_section import build_section, past_trades
 from backend.llm import commentary
 from backend.picks import top_picks
 from backend.snapshot import anomalies, chart_payload, coverage, r, regime, sector_stats, stock_rows
@@ -36,7 +37,8 @@ from backend.strategies.registry import load_strategies
 from backend.strategies.runner import latest_session, scan_universe
 
 log = logging.getLogger(__name__)
-INFO_KEYS = ("number", "key", "name", "category", "description", "rules", "params", "exit_plan")
+INFO_KEYS = ("number", "key", "name", "category", "market", "description", "rules", "params",
+             "exit_plan")
 
 
 def snapshot_dir(cfg: AppConfig) -> Path:
@@ -88,7 +90,7 @@ def run_daily(
     t0 = time.time()
     universe = cfg.data.universe
     out = snapshot_dir(cfg)
-    strategies = load_strategies(cfg.strategies)
+    strategies = load_strategies(cfg.strategies, "cash")
     by_key = {s.key: s for s in strategies}
 
     if update:
@@ -185,6 +187,16 @@ def run_daily(
                                "news_headlines": p["events"].get("news")} for p in picks}
         ai = commentary.generate(cfg, commentary.build_input(picks, reg, extra), out, as_of)
 
+    # ---- futures strategies: separate data, test and account, so they join in only here,
+    # after the scores and picks that compare share strategies with each other
+    fut = None
+    if cfg.fno.enabled:
+        try:
+            fut = build_section(store, cfg, force=(backtest == "force"))
+            signals += fut.signals
+        except Exception:  # must never break the share scan
+            log.exception("futures section failed")
+
     # ---- write
     counts: dict[str, int] = {}
     for s in signals:
@@ -201,7 +213,9 @@ def run_daily(
             "equity_curve": (rep.get("full") or {}).get("equity_curve", []),
             "monte_carlo": mc_brief(rep.get("monte_carlo")),
         })
-    for k, rep in reports.items():
+    if fut:
+        strat_cards += fut.cards
+    for k, rep in {**reports, **(fut.reports if fut else {})}.items():
         write_json(out / "backtests" / f"{k}.json", rep)
 
     write_json(out / "summary.json", {
@@ -218,7 +232,8 @@ def run_daily(
         "nifty_chart": chart_payload(bench_df, 500),
     })
     write_json(out / "strategies.json", {"strategies": strat_cards})
-    write_json(out / "signals.json", {"date": as_of, "signals": signals})
+    write_json(out / "signals.json", {"date": as_of, "signals": signals,
+                                       "fno": fut.status if fut else None})
     write_json(out / "ml.json", {"enabled": cfg.ml.enabled, "report": ml_report})
     write_json(out / "stocks.json", {"date": reg["date"], "rows": rows})
     write_json(out / "picks.json", {
@@ -245,12 +260,16 @@ def run_daily(
                 "entry": r(row.entry), "exit": r(row.exit), "ret_pct": r(row.ret_pct),
                 "r": r(row.r), "exit_reason": row.exit_reason, "win": bool(row.win),
             })
+    for sym, past in (past_trades(fut, want) if fut else {}).items():
+        trades_by_sym.setdefault(sym, []).extend(past)
     sig_by_sym: dict[str, list] = {}
     for s in signals:
         sig_by_sym.setdefault(s["ticker"], []).append(s)
     for sym in want:
         df = data_by_sym.get(sym)
-        if df is None:
+        if df is None:  # an F&O stock outside the chosen index
+            df = store.load(sym)
+        if df.empty:
             continue
         past = sorted(trades_by_sym.get(sym, []), key=lambda z: z["signal_date"], reverse=True)
         write_json(stock_dir / f"{sym}.json", {

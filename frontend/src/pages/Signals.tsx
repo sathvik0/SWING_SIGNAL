@@ -1,34 +1,37 @@
 import { Fragment, useMemo, useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
-import type { Pick, Signal, StrategyCard } from "../api";
+import type { Pick, Signal, SignalsFile, StrategyCard } from "../api";
+import { FuturesCard, FuturesDetail, SideTag, futVerdict } from "../components/Futures";
 import { Cell, SwingCard } from "../components/Ideas";
 import Levels from "../components/Levels";
-import { CATEGORY_LABEL, ENTRY_LABEL, Loading, day, inr, num, signed, sizeFor, useData, useSettings, useSort } from "../lib";
+import { CATEGORY_LABEL, ENTRY_LABEL, Loading, day, inr, num, signed, sizeSignal, useData, useSettings, useSort } from "../lib";
 
 export default function Signals() {
-  const { data, error } = useData<{ date: string; signals: Signal[] }>("signals");
+  const { data, error } = useData<SignalsFile>("signals");
   const { data: st } = useData<{ strategies: StrategyCard[] }>("strategies");
   const { settings } = useSettings();
   const [params, setParams] = useSearchParams();
   const strategy = params.get("strategy") || "";
   const [cat, setCat] = useState("");
+  const [dir, setDir] = useState("");
   const [sector, setSector] = useState("");
   const [q, setQ] = useState("");
   const [minHit, setMinHit] = useState(0);
   const [open, setOpen] = useState<string | null>(null);
   const { data: picks } = useData<{ picks: Pick[] }>("picks");
-  const [view, setView] = useState<"best" | "all">(strategy ? "all" : "best");
+  const [view, setView] = useState<"best" | "futures" | "all">(strategy ? "all" : "best");
   const [limit, setLimit] = useState(25);
 
   const rows = useMemo(() => (data?.signals ?? []).filter((s) =>
-    (!strategy || s.strategy === strategy) && (!cat || s.category === cat) && (!sector || s.sector === sector) &&
+    (!strategy || s.strategy === strategy) && (!dir || (s.direction ?? "long") === dir) && (!cat || s.category === cat) && (!sector || s.sector === sector) &&
     (!q || s.ticker.includes(q.toUpperCase()) || (s.name ?? "").toLowerCase().includes(q.toLowerCase())) &&
-    (!minHit || (!s.hit_rate.hidden && (s.hit_rate.rate ?? 0) >= minHit))), [data, strategy, cat, sector, q, minHit]);
+    (!minHit || (!s.hit_rate.hidden && (s.hit_rate.rate ?? 0) >= minHit))), [data, strategy, dir, cat, sector, q, minHit]);
   const sectors = useMemo(() => [...new Set((data?.signals ?? []).map((s) => s.sector).filter(Boolean))].sort() as string[], [data]);
-  const rr = (s: Signal) => sizeFor(s.entry_trigger, s.stop, settings, s.target1, s.target2).rr_target1;
+  const rr = (s: Signal) => sizeSignal(s, settings).rr_target1;
   const { sorted, by, mark } = useSort<Signal>(rows, (s) => s.backtest?.expectancy_r ?? -9);
   if (!data) return <Loading error={error} />;
   const counts: Record<string, number> = {};
+  const fut = data.signals.filter((s) => s.market === "futures");
   data.signals.forEach((s) => (counts[s.strategy] = (counts[s.strategy] ?? 0) + 1));
 
   return (
@@ -40,9 +43,10 @@ export default function Signals() {
       </div>
       <div className="flex gap-1">
         <button className={`chip ${view === "best" ? "chip-on" : ""}`} onClick={() => setView("best")}>Best {picks?.picks.length ?? 10}</button>
+        <button className={`chip ${view === "futures" ? "chip-on" : ""}`} onClick={() => setView("futures")}>Futures ({fut.length})</button>
         <button className={`chip ${view === "all" ? "chip-on" : ""}`} onClick={() => setView("all")}>All {data.signals.length} signals</button>
       </div>
-      {view === "best" ? (!picks ? <Loading /> : <div className="grid items-start gap-2 lg:grid-cols-2">{picks.picks.map((x) => <SwingCard key={x.symbol} p={x} />)}</div>) : <>
+      {view === "futures" ? <Futures signals={fut} date={data.fno?.date ?? null} list={st?.strategies.filter((x) => x.market === "futures") ?? []} /> : view === "best" ? (!picks ? <Loading /> : <div className="grid items-start gap-2 lg:grid-cols-2">{picks.picks.map((x) => <SwingCard key={x.symbol} p={x} />)}</div>) : <>
       <div className="-mx-3 flex gap-1 overflow-x-auto px-3 pb-1 sm:flex-wrap">
         <button className={`chip ${!strategy ? "chip-on" : ""}`} onClick={() => setParams({})}>All ({data.signals.length})</button>
         {st?.strategies.map((x) => (
@@ -52,6 +56,9 @@ export default function Signals() {
       </div>
       <div className="flex flex-wrap gap-2">
         <input className="input w-36" placeholder="Search symbol" value={q} onChange={(e) => setQ(e.target.value)} />
+        <select className="input" value={dir} onChange={(e) => setDir(e.target.value)}>
+          <option value="">Buys and shorts</option><option value="long">Buys only</option><option value="short">Shorts only</option>
+        </select>
         <select className="input" value={cat} onChange={(e) => setCat(e.target.value)}>
           <option value="">All categories</option><option value="trend">Trend</option><option value="mean_reversion">Mean reversion</option>
         </select>
@@ -65,13 +72,13 @@ export default function Signals() {
       </div>
       <div className="space-y-2 sm:hidden">
         {sorted.slice(0, limit).map((s) => {
-          const id = s.ticker + s.strategy, z = sizeFor(s.entry_trigger, s.stop, settings, s.target1, s.target2);
+          const id = s.ticker + s.strategy, z = sizeSignal(s, settings);
           return (
             <div key={id} className="card !p-3">
-              <div className="flex items-baseline gap-2"><Link to={`/stock/${s.ticker}`} className="font-semibold hover:underline">{s.ticker}</Link><span className="muted truncate text-xs">{s.strategy_name}</span></div>
-              <div className="mt-1 grid grid-cols-4 gap-2 text-sm"><Cell label="Entry">{num(s.entry_trigger, 1)}</Cell><Cell label="SL" cls="neg">{num(s.stop, 1)}</Cell><Cell label="Target 1" cls="pos">{num(s.target1, 1)}</Cell><Cell label="Quantity">{z.qty}</Cell></div>
+              <div className="flex items-baseline gap-2"><Link to={`/stock/${s.ticker}`} className="font-semibold hover:underline">{s.ticker}</Link>{s.market === "futures" && <SideTag s={s} />}<span className="muted truncate text-xs">{s.strategy_name}</span></div>
+              <div className="mt-1 grid grid-cols-4 gap-2 text-sm"><Cell label="Entry">{num(s.entry_trigger, 1)}</Cell><Cell label="SL" cls="neg">{num(s.stop, 1)}</Cell><Cell label="Target 1" cls="pos">{num(s.target1, 1)}</Cell><Cell label={z.lots == null ? "Quantity" : "Lots"}>{z.lots == null ? z.qty : z.lots || "Too big"}</Cell></div>
               <button className="mt-1 text-xs underline" aria-expanded={open === id} onClick={() => setOpen(open === id ? null : id)}>{open === id ? "Less" : "Details"}</button>
-              {open === id && <div className="mt-2 space-y-2 text-sm"><p>{s.rationale}</p><Levels s={s} /></div>}
+              {open === id && <div className="mt-2 space-y-2 text-sm">{s.market === "futures" ? <FuturesDetail s={s} /> : <><p>{s.rationale}</p><Levels s={s} /></>}</div>}
             </div>
           );
         })}
@@ -93,17 +100,17 @@ export default function Signals() {
           <tbody>
             {sorted.slice(0, limit).map((s) => {
               const id = s.ticker + s.strategy;
-              const z = sizeFor(s.entry_trigger, s.stop, settings, s.target1, s.target2);
+              const z = sizeSignal(s, settings);
               return (
                 <Fragment key={id}>
                   <tr className="cursor-pointer hover:bg-slate-50 dark:hover:bg-slate-800/50" onClick={() => setOpen(open === id ? null : id)}>
                     <td><Link to={`/stock/${s.ticker}`} onClick={(e) => e.stopPropagation()} className="font-medium hover:underline">{s.ticker}</Link></td>
-                    <td><span className="muted">{s.number}.</span> {s.strategy_name} <span className="muted text-xs">{CATEGORY_LABEL[s.category]}</span></td>
+                    <td><span className="muted">{s.number}.</span> {s.strategy_name} {s.market === "futures" ? <SideTag s={s} /> : <span className="muted text-xs">{CATEGORY_LABEL[s.category]}</span>}</td>
                     <td className="num">{num(s.close)}</td>
                     <td className="num">{num(s.entry_trigger)} <span className="muted text-[10px]">{ENTRY_LABEL[s.entry_type]}</span></td>
                     <td className="num neg">{num(s.stop)}</td><td className="num pos">{num(s.target1)}</td><td className="num pos">{num(s.target2)}</td>
                     <td className="num">{num(z.rr_target1)}</td>
-                    <td className="num">{z.qty}{z.capped ? "*" : ""}</td>
+                    <td className="num">{z.lots == null ? <>{z.qty}{z.capped ? "*" : ""}</> : z.lots ? `${z.lots} lot${z.lots === 1 ? "" : "s"}` : "Too big"}</td>
                     <td className="num">{s.hit_rate.hidden ? <span className="muted">n&lt;50</span> : `${s.hit_rate.rate}%`}</td>
                     <td className="num">{signed(s.backtest?.expectancy_r)}</td>
                     <td className="max-w-40 truncate">{s.sector}</td>
@@ -111,11 +118,11 @@ export default function Signals() {
                   {open === id && (
                     <tr><td colSpan={12} className="!whitespace-normal bg-slate-50 dark:bg-slate-900/60">
                       <div className="sticky left-0 max-w-[min(100vw-40px,960px)] space-y-2 py-2">
-                        <div className="text-sm">{s.rationale}</div>
+                        {s.market === "futures" ? <FuturesDetail s={s} /> : <><div className="text-sm">{s.rationale}</div>
                         <Levels s={s} />
                         <div className="muted text-xs">Hit rate: {s.hit_rate.hidden ? s.hit_rate.reason : `${s.hit_rate.rate}% ${s.hit_rate.outcome} across ${s.hit_rate.sample} similar past signals (${s.hit_rate.matched_on.join(", ")})`}</div>
                         {s.ml_prob != null && <div className="muted text-xs">Model probability (phase 2, calibrated): {s.ml_prob}% · <a className="underline" href="#/model">how good is the model?</a></div>}
-                        {s.backtest && <div className="muted text-xs">Strategy backtest {s.backtest.start}–{s.backtest.end}: {s.backtest.trades} trades, win {s.backtest.win_rate}%, PF {num(s.backtest.profit_factor)}, out-of-sample {signed(s.backtest.oos_expectancy_r)}R{s.backtest.oos_flag ? ` ⚠ ${s.backtest.oos_flag}` : ""}</div>}
+                        {s.backtest && <div className="muted text-xs">Strategy backtest {s.backtest.start}–{s.backtest.end}: {s.backtest.trades} trades, win {s.backtest.win_rate}%, PF {num(s.backtest.profit_factor)}, out-of-sample {signed(s.backtest.oos_expectancy_r)}R{s.backtest.oos_flag ? ` ⚠ ${s.backtest.oos_flag}` : ""}</div>}</>}
                       </div>
                     </td></tr>
                   )}
@@ -127,6 +134,18 @@ export default function Signals() {
       </div>
       {sorted.length > limit && <button className="btn-ghost" onClick={() => setLimit(limit + 50)}>Show more ({sorted.length - limit} left)</button>}
       <p className="muted text-xs">* quantity capped at {settings.max_position_pct}% of capital. Mean-reversion T1 is today's estimate of the rule-based exit level; the stop is the 3× ATR disaster stop.</p></>}
+    </div>
+  );
+}
+
+function Futures({ signals, date, list }: { signals: Signal[]; date: string | null; list: StrategyCard[] }) {
+  const good = list.filter((x) => futVerdict(x.backtest).label.startsWith("Best"));
+  return (
+    <div className="space-y-2">
+      <p className="text-sm">{date ? <>From NSE's futures files of <b>{day(date)}</b>. They come out in the evening, so tomorrow's list is ready after midnight.</> : "No futures files are loaded yet."}</p>
+      <p className="text-sm">For paper trading only. Futures can lose more than you put in, and {good.length ? `only ${good.map((x) => x.name).join(", ")} has held up in testing so far` : "none of these strategies has held up in testing so far"}. See <Link className="underline" to="/strategies">Strategies</Link> for the results.</p>
+      {signals.length ? <div className="grid items-start gap-2 lg:grid-cols-2">{signals.map((s) => <FuturesCard key={s.ticker + s.strategy} s={s} />)}</div>
+        : date && <div className="card !p-3 text-sm">No futures signal that day. That is common: the rules are strict and many days have none.</div>}
     </div>
   );
 }

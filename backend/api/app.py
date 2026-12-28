@@ -27,6 +27,7 @@ from pydantic import BaseModel, Field
 
 from backend.core.config import ROOT_DIR, get_config
 from backend.core.db import get_engine
+from backend.data.fno_store import FnoStore
 from backend.data.store import PriceStore
 
 log = logging.getLogger(__name__)
@@ -305,6 +306,23 @@ def run_backtest(req: BacktestRequest) -> dict:
         strat = classes[req.strategy](req.params)
     except ValueError as e:
         raise HTTPException(422, str(e)) from e
+
+    if strat.market == "futures":
+        # Fixed dates and sizing from config.yaml: only the rules can be varied here, and
+        # every try is counted in the report
+        def work_futures() -> dict:
+            from backend.backtest import fno_report as fr
+
+            cfg, store = get_config(), PriceStore(get_engine())
+            strat.futures = cfg.fno.futures
+            if not fr.history_complete(FnoStore(store.engine), cfg.fno.futures):
+                raise RuntimeError("The futures history is not fully downloaded yet. Run "
+                                   "python -m backend.data.fno_cli update first.")
+            rep, _ = fr.build(strat, cfg, *fr.test_data(store, cfg))
+            fr.log_settings(strat, cfg, rep)
+            return {**rep, "settings_tried": fr.tried(cfg, strat.key)}
+
+        return JOBS.start("backtest", work_futures, strategy=req.strategy)
 
     def work() -> dict:
         from backend.backtest.data import load_backtest_data

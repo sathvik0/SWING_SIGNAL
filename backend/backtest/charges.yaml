@@ -1,0 +1,21 @@
+# Charges on stock futures, as % of the traded value unless noted. Each block applies from
+# its date until the next one. Checked December 2026.
+#
+# exchange = NSE transaction charge + investor protection fund (IPFT) contribution, lowest
+#   turnover slab. NSE circulars FA46730 (Jan 2021), FA56129 (Apr 2023), FA64323 (Oct 2024)
+#   and FA73061 (Mar 2026: the split between the two changed, the total did not).
+# stt_sell = securities transaction tax, seller only: 0.01% -> 0.0125% (Apr 2023) -> 0.02%
+#   (Oct 2024) -> 0.05% (Apr 2026).
+# stamp_buy / stamp_sell = one national rate, buyer only, from July 2020. Before that each
+#   state had its own; 0.002% on both sides (Maharashtra) is an approximation.
+# sebi = Rs 10 per crore. Slightly different before 2019; too small to matter here.
+# gst = on brokerage + exchange + sebi. 15% service tax before July 2017.
+# brokerage = Rs per order. ASSUMED: a typical discount broker. Change it to your broker's.
+- {from: 2016-01-01, exchange: 0.0019, stt_sell: 0.01, stamp_buy: 0.002, stamp_sell: 0.002, sebi: 0.0001, gst: 15, brokerage: 20}
+- {from: 2017-07-01, exchange: 0.0019, stt_sell: 0.01, stamp_buy: 0.002, stamp_sell: 0.002, sebi: 0.0001, gst: 18, brokerage: 20}
+- {from: 2020-07-01, exchange: 0.0019, stt_sell: 0.01, stamp_buy: 0.002, stamp_sell: 0, sebi: 0.0001, gst: 18, brokerage: 20}
+- {from: 2021-01-01, exchange: 0.0020, stt_sell: 0.01, stamp_buy: 0.002, stamp_sell: 0, sebi: 0.0001, gst: 18, brokerage: 20}
+- {from: 2023-04-01, exchange: 0.0020, stt_sell: 0.0125, stamp_buy: 0.002, stamp_sell: 0, sebi: 0.0001, gst: 18, brokerage: 20}
+- {from: 2024-04-01, exchange: 0.00198, stt_sell: 0.0125, stamp_buy: 0.002, stamp_sell: 0, sebi: 0.0001, gst: 18, brokerage: 20}
+- {from: 2024-10-01, exchange: 0.00183, stt_sell: 0.02, stamp_buy: 0.002, stamp_sell: 0, sebi: 0.0001, gst: 18, brokerage: 20}
+- {from: 2026-04-01, exchange: 0.00183, stt_sell: 0.05, stamp_buy: 0.002, stamp_sell: 0, sebi: 0.0001, gst: 18, brokerage: 20}
