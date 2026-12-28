@@ -11,6 +11,7 @@ const STATIC_FILES: Record<string, string> = {
   stocks: "stocks.json",
   ml: "ml.json",
   intraday: "intraday.json",
+  coverage: "coverage.json",
 };
 
 function url(path: string): string {
@@ -274,3 +275,16 @@ export function ago(d: Date | null, now = Date.now()): string {
   const days = Math.floor(h / 24);
   return `${days} day${days > 1 ? "s" : ""} ago`;
 }
+
+export type CoverageSource = {
+  key: string; label: string; provider: string; ok: number; gaps: number; waiting: number; not_loaded: number;
+  pct: number | null; first: string | null; last: string | null;
+};
+export type Coverage = {
+  built: string; from: string; to: string; sources: CoverageSource[];
+  grid: Record<string, Record<string, { ok: number; gap: number; todo: number }>>;
+  gaps: { date: string; source: string; status: string; detail: string | null }[]; gaps_total: number; manual_files: number;
+  fno: { date: string | null; count: number; ever: number; since: string | null; joined: string[]; left: string[] };
+  stocks: { symbol: string; no_price: number; no_delivery: number; days: number }[];
+  actions: { confirmed: number; detected: { symbol: string; ex_date: string; factor: number }[]; unconfirmed: { symbol: string; ex_date: string; purpose: string }[] };
+};

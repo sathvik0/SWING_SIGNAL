@@ -1,6 +1,9 @@
 # Refresh of the website (GitHub Pages): prices -> backtests (weekly) -> scan ->
 # hit rates -> top picks -> optional AI commentary -> day-trading section -> static site.
 #
+# A third run at 00:30 IST picks up NSE's F&O and delivery files (delivery comes out about
+# 23:55 IST) and carries on with the 10-year history until it is complete.
+#
 # Scheduled for 09:35 IST (day trading) and 16:35 IST (after the close) on weekdays, but
 # GitHub can start scheduled runs hours late. Also runs on demand ("Run workflow" on the
 # Actions tab, or the Refresh buttons on the site) and when code or config changes on master.
@@ -14,13 +17,14 @@ on:
   schedule:
     - cron: "5 4 * * 1-5" # 09:35 IST, Mon-Fri: day-trading morning update
     - cron: "5 11 * * 1-5" # 16:35 IST, Mon-Fri (GitHub may start either hours late)
+    - cron: "0 19 * * 1-5" # 00:30 IST, Tue-Sat: the finished day's F&O and delivery files
   workflow_dispatch:
     inputs:
       scope:
-        description: "all = prices, swing scan, day trading; day = day-trading update only (~3 min)"
+        description: "all = prices, swing scan, day trading; day = day-trading update only (~3 min); fno = all, plus the full F&O history (up to 2.5 hours, once)"
         default: all
         type: choice
-        options: [all, day]
+        options: [all, day, fno]
       backtest:
         description: "Backtests: auto (re-run weekly), force, or skip"
         default: auto
@@ -48,7 +52,7 @@ concurrency:
 jobs:
   build:
     runs-on: ubuntu-latest
-    timeout-minutes: 60
+    timeout-minutes: 240
     env:
       SCOPE: ${{ inputs.scope || 'all' }}
       # optional repository secrets: phone alerts after each live update
@@ -108,6 +112,14 @@ jobs:
       - name: Refresh NSE index lists (keeps the committed files if NSE is unreachable)
         if: steps.day.outputs.done != '1'
         run: python -m backend.data.cli refresh-universes || true
+
+      # Newest day first; stops at the time budget and the next run carries on. A failure is
+      # logged on the Data coverage page and never stops the rest of the refresh.
+      - name: F&O and delivery files
+        if: steps.day.outputs.done != '1'
+        env:
+          BUDGET: ${{ inputs.scope == 'fno' && '150' || (github.event.schedule == '0 19 * * 1-5' && '45' || '3') }}
+        run: python -m backend.data.fno_cli update --budget-min "$BUDGET" || echo "::warning::F&O data update failed"
 
       - name: Daily pipeline
         if: steps.day.outputs.done != '1'

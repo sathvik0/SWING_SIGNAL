@@ -79,9 +79,13 @@ def read_snapshot(name: str) -> Any:
     return json.loads(p.read_text(encoding="utf-8"))
 
 
-def run_pipeline(update: bool = True, backtest: str = "auto") -> dict:
+def run_pipeline(update: bool = True, backtest: str = "auto", fno_minutes: float = 3) -> dict:
     from backend.pipeline import run_daily
 
+    if update and get_config().fno.enabled:
+        from backend.data.fno_updater import refresh_quietly
+
+        refresh_quietly(get_config(), PriceStore(get_engine()), budget_min=fno_minutes)
     return run_daily(get_config(), PriceStore(get_engine()), update=update, backtest=backtest)
 
 
@@ -146,6 +150,12 @@ async def lifespan(app: FastAPI):
         sched = BackgroundScheduler(timezone=cfg.schedule.timezone)
         sched.add_job(lambda: JOBS.running() or JOBS.start("scan", run_pipeline),
                       "cron", day_of_week="mon-fri", hour=hh, minute=mm, id="eod")
+        if cfg.fno.enabled and cfg.schedule.fno_time:
+            fh, fm = (int(x) for x in cfg.schedule.fno_time.split(":"))
+            # longer budget overnight: that is when the 10-year history fills in
+            sched.add_job(lambda: JOBS.running() or JOBS.start(
+                "scan", lambda: run_pipeline(fno_minutes=45)),
+                          "cron", day_of_week="tue-sat", hour=fh, minute=fm, id="fno")
         if cfg.schedule.intraday_every_min:
             sched.add_job(live_day_update, "cron", day_of_week="mon-fri", hour="9-15",
                           minute=f"*/{cfg.schedule.intraday_every_min}", id="intraday")
@@ -212,6 +222,28 @@ def intraday_refresh(mode: str = "auto") -> dict:
                 "best": len((out["live"] or {}).get("best", []))}
 
     return JOBS.start("intraday", work)
+
+
+@app.get("/api/coverage")
+def coverage() -> Any:
+    """Which NSE files are loaded and which days have gaps."""
+    return read_snapshot("coverage.json")
+
+
+@app.post("/api/fno/update")
+def fno_update(budget_min: float = 20) -> dict:
+    """Fetch new NSE files and continue the history download for up to `budget_min`."""
+    def work() -> dict:
+        from backend.data.coverage import build_coverage
+        from backend.data.fno_updater import FnoUpdater
+        from backend.pipeline import write_json
+
+        cfg, store = get_config(), PriceStore(get_engine())
+        rep = FnoUpdater(store, cfg).update(budget_min=budget_min)
+        write_json(snapshot_path("coverage.json"), build_coverage(store, cfg))
+        return {"summary": rep.summary(), "left": rep.left, "problems": rep.problems[:20]}
+
+    return JOBS.start("fno", work)
 
 
 @app.get("/api/signals")

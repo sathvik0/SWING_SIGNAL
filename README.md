@@ -43,7 +43,7 @@ status, when it was last refreshed, how recent its prices are, and a **Refresh**
 | **Swing** | The 10 best ideas, then every signal with filters. |
 | **Day trading** | The best right now, then all 11 setups by type (breakout, trend/VWAP, reversal). |
 | **Strategies** | All 19 swing strategies and 11 day-trading setups with their test results. |
-| **More** | Settings (capital and risk), market details, the ML model, the backtest lab. |
+| **More** | Settings (capital and risk), market details, data coverage, the ML model, the backtest lab. |
 
 Every idea is a card: buy or sell short, Entry, SL, Target, quantity, and what to do in one
 sentence. **Details** has the rule, the backtest and the warnings. Results are shown as money
@@ -255,10 +255,45 @@ the API. Mean-reversion strategies use `mean_reversion_signal(...)` and can defi
 `tests/test_backtest.py` already checks every strategy's `candidates()` never misses a
 day `scan()` fires on.
 
+## F&O and delivery data
+
+Futures prices and open interest, delivery %, the F&O ban list, corporate actions and board
+meetings come from NSE's own daily files. This is the data for the F&O strategies; so far it
+is only collected and checked, no signal uses it yet.
+
+```bash
+python -m backend.data.fno_cli update                  # everything missing, newest day first
+python -m backend.data.fno_cli update --budget-min 30  # stop after 30 minutes, resume next time
+python -m backend.data.fno_cli status                  # what is loaded, where the gaps are
+python -m backend.data.fno_cli import my-folder        # NSE files downloaded by hand
+```
+
+The first full load is about 10,000 small files at 3 a second: roughly an hour and a half.
+**More → Data coverage** shows progress and every gap by date and source.
+
+- **Timing.** NSE publishes futures data around 19:30 IST and delivery data around 23:55, so
+  a run at 00:30 IST (Tue–Sat) picks up the finished day.
+- **Universe.** "F&O stocks" can be chosen in Settings and is today's list. For any past day,
+  `FnoStore.members(day)` gives the stocks in F&O that day, including ones since delisted.
+- **Open interest** is in shares, over all live expiries. The daily change leaves out
+  contracts that expired the day before on both sides, so expiry and rollover don't look like
+  falling OI. It is blank after a missing day and on demerger days.
+- **Splits and bonuses** adjust prices, volume and OI only when the price move confirms them.
+  NSE's notices sometimes omit one (Shriram Finance, Jan 2025); those are found from the price
+  and open interest together, and listed on the coverage page.
+- **Lot sizes** are printed in the files from July 2024. Before that they are worked out from
+  traded value and open interest, and left blank if more than one size would fit.
+- **Holidays.** NSE sometimes puts the previous day's file up again under a holiday's name.
+  Every file's own date is checked, so a day is never counted twice.
+
+Settings are under `fno:` in `config.yaml`. `backtest_capital` (₹50 lakh) is for futures
+backtests only; everything else uses `sizing.capital`.
+
 ## Website and automatic refresh
 
 `.github/workflows/refresh-site.yml` runs the pipeline on GitHub Actions and publishes the
-read-only site to GitHub Pages. It is scheduled for 09:35 and 16:35 IST on weekdays, but
+read-only site to GitHub Pages. It is scheduled for 09:35 and 16:35 IST on weekdays and 00:30
+IST Tuesday to Saturday (F&O and delivery files), but
 **GitHub often starts scheduled runs hours late** (7 and 9 hours on 21 and 22 Dec 2026). Use
 the Refresh buttons when you need current data.
 
@@ -266,6 +301,10 @@ the Refresh buttons when you need current data.
 |---|---|---|---|
 | **Swing → Refresh** | `all` | Daily prices, swing scan, top picks and day trading | 5–10 minutes |
 | **Day trading → Refresh** | `day` | 5-minute prices and day trading; the last swing scan is kept | about 3–4 minutes |
+
+A third scope, `fno`, is a full refresh that also downloads the whole F&O history (up to 2.5
+hours, needed once: Actions → Refresh site → Run workflow → scope `fno`). Without it the
+history still fills in over a few nights.
 
 A `day` run reuses the swing snapshot from the Actions cache; with no cache it does a full
 run. New data appears on the open page by itself.
@@ -297,7 +336,8 @@ Build the static site locally: `python -m backend.pipeline && scripts/build_stat
 
 ```
 backend/
-  data/        providers (yfinance; Kite/Upstox pluggable), SQLite store, updater, cleaning
+  data/        providers (yfinance; Kite/Upstox pluggable), SQLite store, updater, cleaning,
+               NSE daily files (nse_archive, fno_store, fno_updater), coverage
   indicators/  EMA, SMA, RSI, ATR, MACD, Bollinger, IBS, Supertrend, volume, RS (TradingView conventions)
   strategies/  one file per strategy + framework, filters, runner
   backtest/    engine (fills/exits), metrics, portfolio, reports, walk-forward, Monte Carlo
