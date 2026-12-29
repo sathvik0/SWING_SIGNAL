@@ -110,6 +110,7 @@ export type Row = {
   s: string; n: string; sec: string; n50: boolean; n100: boolean; c: number; d1: number;
   m1: number; d200: number; d50: number; e20: number; up: boolean; r2: number; r14: number;
   atr: number; vr: number; to: number; hi52: number; rs3: number | null; rs6: number | null;
+  std?: 1 | -1 | null; stl?: number | null; stn?: number | null; // Supertrend: colour, line, days
 };
 
 export type Sector = {
@@ -117,7 +118,7 @@ export type Sector = {
   d1: number | null; score: number | null; rank?: number; of: number;
 };
 
-export type Chart = { bars: [string, number, number, number, number, number][]; visible: number };
+export type Chart = { bars: [string, number, number, number, number, number][]; visible: number; st?: [number | null, number][] };
 
 export type Summary = {
   built: string; as_of: string; universe: string;

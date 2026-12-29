@@ -6,6 +6,7 @@ import { FuturesDetail, OI_TAG, OiTagChip, SideTag } from "../components/Futures
 import FuturesView, { type FuturesTab } from "../components/FuturesView";
 import { Cell, SwingCard } from "../components/Ideas";
 import Levels from "../components/Levels";
+import SupertrendView from "../components/SupertrendView";
 import { CATEGORY_LABEL, ENTRY_LABEL, Loading, day, inr, num, signed, sizeSignal, useData, useSettings, useSort } from "../lib";
 
 export default function Signals() {
@@ -24,7 +25,7 @@ export default function Signals() {
   const { data: picks } = useData<{ picks: Pick[] }>("picks");
   const tab = params.get("futures") as FuturesTab | null;
   const [other, setOther] = useState<"best" | "all">("best");
-  const view = tab ? "futures" : strategy ? "all" : other;
+  const view = params.has("supertrend") ? "supertrend" : tab ? "futures" : strategy ? "all" : other;
   const setView = (v: "best" | "all") => { setOther(v); setParams({}); };
   const [limit, setLimit] = useState(25);
 
@@ -52,12 +53,13 @@ export default function Signals() {
         <p className="mt-1 text-sm">From the {day(data.date)} close, for the next session. Hold for days to weeks.</p>
         <p className="muted text-xs">Quantities use {inr(settings.capital, 0)} capital and {settings.risk_pct}% risk per trade.</p>
       </div>
-      <div className="flex gap-1">
+      <div className="flex flex-wrap gap-1">
         <button className={`chip ${view === "best" ? "chip-on" : ""}`} onClick={() => setView("best")}>Best {picks?.picks.length ?? 10}</button>
         <button className={`chip ${view === "futures" ? "chip-on" : ""}`} onClick={() => setParams({ futures: "signals" })}>Futures ({fut.length})</button>
+        <button className={`chip ${view === "supertrend" ? "chip-on" : ""}`} onClick={() => setParams({ supertrend: "1" })}>Supertrend</button>
         <button className={`chip ${view === "all" ? "chip-on" : ""}`} onClick={() => setView("all")}>All {data.signals.length} signals</button>
       </div>
-      {view === "futures" ? <FuturesView file={data} list={st?.strategies.filter((x) => x.market === "futures") ?? []} tab={tab ?? "signals"} setTab={(t) => setParams({ futures: t })} /> : view === "best" ? (!picks ? <Loading /> : <div className="grid items-start gap-2 lg:grid-cols-2">{picks.picks.map((x) => <SwingCard key={x.symbol} p={x} />)}</div>) : <>
+      {view === "supertrend" ? <SupertrendView signals={data.signals.filter((s) => s.strategy === "supertrend")} card={st?.strategies.find((x) => x.key === "supertrend")} /> : view === "futures" ? <FuturesView file={data} list={st?.strategies.filter((x) => x.market === "futures") ?? []} tab={tab ?? "signals"} setTab={(t) => setParams({ futures: t })} /> : view === "best" ? (!picks ? <Loading /> : <div className="grid items-start gap-2 lg:grid-cols-2">{picks.picks.map((x) => <SwingCard key={x.symbol} p={x} />)}</div>) : <>
       <div className="-mx-3 flex gap-1 overflow-x-auto px-3 pb-1 sm:flex-wrap">
         <button className={`chip ${!strategy ? "chip-on" : ""}`} onClick={() => setView("all")}>All ({data.signals.length})</button>
         {st?.strategies.map((x) => (

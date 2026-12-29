@@ -43,6 +43,11 @@ export default function CandleChart({ chart, levels = [], height = 360 }: { char
       const s = c.addLineSeries({ color, lineWidth: 1, priceLineVisible: false, lastValueVisible: false, crosshairMarkerVisible: false });
       s.setData(vals.map((v, i) => ({ v, i })).filter((p) => p.i >= start && p.v != null).map((p) => ({ time: t(p.i), value: p.v as number })));
     }
+    // Supertrend: one line that changes colour, green under the price and red above it
+    if (chart.st) {
+      const s = c.addLineSeries({ lineWidth: 2, priceLineVisible: false, lastValueVisible: false, crosshairMarkerVisible: false });
+      s.setData(chart.st.flatMap(([v, dir], i) => (v == null ? [] : [{ time: t(start + i), value: v, color: dir === 1 ? "#16a34a" : "#dc2626" }])));
+    }
     for (const l of levels) {
       candles.createPriceLine({ price: l.price, color: l.color, lineWidth: 1, lineStyle: LineStyle.Dashed, axisLabelVisible: true, title: l.label });
     }
@@ -54,7 +59,7 @@ export default function CandleChart({ chart, levels = [], height = 360 }: { char
   return (
     <div>
       <div ref={ref} style={{ height }} />
-      <div className="muted mt-1 flex gap-3 text-xs"><span className="text-amber-500">━ 20 EMA</span><span className="text-indigo-500">━ 50 SMA</span><span className="text-sky-500">━ 200 SMA</span></div>
+      <div className="muted mt-1 flex flex-wrap gap-x-3 text-xs"><span className="text-amber-500">━ 20 EMA</span><span className="text-indigo-500">━ 50 SMA</span><span className="text-sky-500">━ 200 SMA</span>{chart.st && <span><span className="text-green-600">━</span><span className="text-red-600">━</span> Supertrend</span>}</div>
     </div>
   );
 }
