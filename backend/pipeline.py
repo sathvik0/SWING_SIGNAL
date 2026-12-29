@@ -234,6 +234,9 @@ def run_daily(
     write_json(out / "strategies.json", {"strategies": strat_cards})
     write_json(out / "signals.json", {"date": as_of, "signals": signals,
                                        "fno": fut.status if fut else None})
+    if fut and fut.watch:
+        write_json(out / "fno.json", {**fut.status, **fut.watch, "tags": cfg.fno.tags.model_dump(),
+                                      "built": dt.datetime.now(dt.UTC).isoformat("T", "minutes")})
     write_json(out / "ml.json", {"enabled": cfg.ml.enabled, "report": ml_report})
     write_json(out / "stocks.json", {"date": reg["date"], "rows": rows})
     write_json(out / "picks.json", {

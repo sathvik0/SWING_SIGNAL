@@ -25,6 +25,7 @@ function Groups({ title, rows }: { title: string; rows: [string, FnoStats][] }) 
 export default function FuturesReport({ r }: { r: FnoReport }) {
   const [side, setSide] = useState<FnoSide>("all");
   const [hold, setHold] = useState(r.default_hold);
+  const both = r.profiles[r.default_hold].sides.short.both.trades > 0;
   const p = r.profiles[hold], d = p.sides[side], t = d.tuning, v = d.validation;
   const T = `${year(r.start)}–${year(r.tune_end)}`, V = `${Number(year(r.tune_end)) + 1}–${year(r.validation_end)}`;
   const regime: Record<string, string> = { bull: "Nifty above 200-day average", bear: "Nifty below 200-day average", unknown: "Not known yet" };
@@ -50,7 +51,7 @@ export default function FuturesReport({ r }: { r: FnoReport }) {
       <div className="card space-y-2">
         <h2 className="font-semibold">Test results by holding period</h2>
         <p className="muted text-xs">Average result per ₹1,000 risked, after all costs. The rules were set in advance; {T} may be used to adjust them and {V} checks the result on other years. Everything after {year(r.validation_end)} is locked for one final test.</p>
-        <div className="flex flex-wrap gap-1">{(Object.keys(SIDE) as FnoSide[]).map((k) => <button key={k} className={`chip ${side === k ? "chip-on" : ""}`} onClick={() => setSide(k)}>{SIDE[k]}</button>)}</div>
+        {both ? <div className="flex flex-wrap gap-1">{(Object.keys(SIDE) as FnoSide[]).map((k) => <button key={k} className={`chip ${side === k ? "chip-on" : ""}`} onClick={() => setSide(k)}>{SIDE[k]}</button>)}</div> : <p className="text-sm">Buys only.</p>}
         <div className="overflow-x-auto"><table className="tbl [&_td]:!px-1.5 [&_th]:!px-1.5">
           <thead><tr><th>Holding period</th><th className="num">{T}</th><th className="num">{V}</th><th className="num">Trades</th></tr></thead>
           <tbody>{Object.entries(r.profiles).map(([k, x]) => {
@@ -64,7 +65,7 @@ export default function FuturesReport({ r }: { r: FnoReport }) {
         <p className="muted text-xs">Tap a row for its details below. * Fewer than {r.min_trades} trades in {V}: insufficient evidence.</p>
       </div>
       <div className="card">
-        <h3 className="font-semibold">{p.name}, {SIDE[side].toLowerCase()}</h3>
+        <h3 className="font-semibold">{p.name}{both && `, ${SIDE[side].toLowerCase()}`}</h3>
         <p className="muted mb-2 text-xs">Up to {p.max_days} trading days. {p.target_r ? `Target ${p.target_r}x the risk.` : p.trail === "ema20" ? "No target; the stop follows the 20-day average." : `No target; the stop follows ${r.settings.trail_atr}x ATR behind the best close.`} First stop {r.settings.stop_atr}x ATR.</p>
         <div className="overflow-x-auto"><table className="tbl [&_td]:!px-1.5 [&_td]:!whitespace-normal [&_th]:!px-1.5 max-sm:[&_td]:text-xs">
           <thead><tr><th></th><th className="num">{T}</th><th className="num">{V}</th></tr></thead>
@@ -88,7 +89,7 @@ export default function FuturesReport({ r }: { r: FnoReport }) {
               return <tr key={n}><td>{n} days</td><td className={`num ${tone(a.avg_pct)}`}>{pct(a.avg_pct, 2, true)}</td><td className={`num ${tone(b.avg_pct)}`}>{pct(b.avg_pct, 2, true)}</td></tr>; })}</tbody></table></div></div>
         <div className="card text-xs"><h3 className="mb-2 text-base font-semibold">Exits and skipped signals</h3>
           <p className="mb-1">How trades ended:</p><div className="mb-3 flex flex-wrap gap-1">{Object.entries(d.both.exits ?? {}).map(([k, n]) => <span key={k} className="chip">{k}: {n}</span>)}</div>
-          <p className="mb-1">Signals not traded (buys and shorts):</p><div className="flex flex-wrap gap-1">{Object.entries(p.skipped).map(([k, n]) => <span key={k} className="chip">{k}: {n}</span>)}</div></div>
+          <p className="mb-1">Signals not traded{both && " (buys and shorts)"}:</p><div className="flex flex-wrap gap-1">{Object.entries(p.skipped).map(([k, n]) => <span key={k} className="chip">{k}: {n}</span>)}</div></div>
       </div>
       <p className="muted text-xs">Tested on real NSE futures prices with each day's lot sizes, monthly rollover, {r.settings.slippage_bps / 100}% slippage per order and the charges in force at the time; brokerage is assumed to be ₹20 per order. Stocks count only on days they were in F&amp;O, including ones that later left. The likely range comes from reshuffling whole months of trades. Settings tried so far: {r.settings_tried ?? 1}. {per1000(d.both.expectancy_r)} over all tested years. Tested {r.generated_at.slice(0, 10)}.</p>
     </div>

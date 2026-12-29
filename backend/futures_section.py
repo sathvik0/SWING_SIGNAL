@@ -21,6 +21,7 @@ from backend.strategies.fno_base import FnoStrategy
 @dataclass
 class FuturesSection:
     status: dict[str, Any] = field(default_factory=dict)
+    watch: dict[str, Any] | None = None
     signals: list[dict] = field(default_factory=list)
     cards: list[dict] = field(default_factory=list)
     reports: dict[str, dict] = field(default_factory=dict)
@@ -37,8 +38,8 @@ def summary(rep: dict | None, side: str = "all") -> dict | None:
     b, t, v, pf = s["both"], s["tuning"], s["validation"], s["portfolio"]["both"]
     return {
         **{k: b.get(k) for k in ("trades", "trades_per_year", "win_rate", "expectancy_r",
-                                 "expectancy_pct", "profit_factor", "avg_hold_days", "enough",
-                                 "ci")},
+                                 "expectancy_pct", "profit_factor", "avg_hold_days", "ci")},
+        "enough": bool(b["enough"] and v["enough"]),  # both periods need the trades
         "max_drawdown_pct": pf["max_drawdown_pct"], "cagr_pct": pf["cagr_pct"],
         "is_expectancy_r": t.get("expectancy_r"), "oos_expectancy_r": v.get("expectancy_r"),
         "oos_profit_factor": v.get("profit_factor"), "oos_flag": None,
@@ -46,6 +47,16 @@ def summary(rep: dict | None, side: str = "all") -> dict | None:
         "tune_end": rep["tune_end"],
         "kind": "futures", "outdated": bool(rep.get("outdated")),
     }
+
+
+def by_side(profile: dict) -> dict[str, dict]:
+    """The two test periods of one holding period, per direction."""
+    out = {}
+    for side in ("long", "short"):
+        t, v = (profile["sides"][side][p] for p in ("tuning", "validation"))
+        out[side] = {"tuning_r": t.get("expectancy_r"), "validation_r": v.get("expectancy_r"),
+                     "trades": t["trades"] + v["trades"], "enough": v["enough"]}
+    return out
 
 
 def _hit(strat: FnoStrategy, prepared: pd.DataFrame, sig: dict) -> dict:
@@ -62,7 +73,8 @@ def build_section(store: PriceStore, cfg: AppConfig, force: bool = False) -> Fut
     out = FuturesSection(names={s.key: s.name for s in strats})
     out.reports = run_all(store, cfg, strats, force)
     scan = scan_fno(store, cfg, strats)
-    out.status = {"date": scan["date"], "ban_date": scan["ban_date"]}
+    out.status = {k: scan[k] for k in ("date", "ban_date", "deliv_date")}
+    out.watch = scan["watch"]
     by_key = {s.key: s for s in strats}
     prepared = {k: prepare(load_trades(cfg, k)) for k in by_key}
     for d in scan["signals"]:
@@ -81,6 +93,7 @@ def build_section(store: PriceStore, cfg: AppConfig, force: bool = False) -> Fut
             **card, "rank": None, "monte_carlo": None, "backtest": summary(rep),
             "signals_today": sum(x["strategy"] == s.key for x in out.signals),
             "sides": {k: summary(rep, k) for k in ("long", "short")} if rep else None,
+            "holds": {k: by_side(p) for k, p in rep["profiles"].items()} if rep else None,
             "equity_curve": rep["profiles"][rep["default_hold"]]["sides"]["all"]["portfolio"]
             ["both"]["equity_curve"] if rep else [],
         })

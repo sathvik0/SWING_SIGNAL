@@ -12,4 +12,7 @@ mkdir -p site/data
 cp -r data/snapshot/. site/data/
 rm -f site/data/commentary_*.json site/data/*.tmp
 touch site/.nojekyll
+# the same pages built for the full app: refresh.bat downloads them, so a PC needs no Node.js
+(cd frontend && VITE_STATIC= VITE_BASE=/ npx vite build --outDir dist --emptyOutDir --logLevel warn)
+python3 -c "import shutil; shutil.make_archive('site/ui', 'zip', 'frontend/dist')"
 echo "site/ ready ($(du -sh site | cut -f1))"

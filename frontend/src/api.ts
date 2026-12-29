@@ -12,6 +12,7 @@ const STATIC_FILES: Record<string, string> = {
   ml: "ml.json",
   intraday: "intraday.json",
   coverage: "coverage.json",
+  fno: "fno.json",
 };
 
 function url(path: string): string {
@@ -99,7 +100,7 @@ export type Signal = {
   target1: number | null; target2: number | null; exit_rule: string; rationale: string;
   entry_type: "stop" | "open" | "close"; features: Record<string, unknown>;
   name: string | null; sector: string | null; close: number; sizing: Sizing | null;
-  direction?: "long" | "short"; market?: "cash" | "futures"; lot?: number | null; holding?: Holding[];
+  direction?: "long" | "short"; market?: "cash" | "futures"; lot?: number | null; holding?: Holding[]; oi_tag?: OiTag | null;
   backtest: BtSummary | null; hit_rate: HitRate; ml_prob?: number | null;
 };
 
@@ -129,7 +130,19 @@ export type Summary = {
 };
 
 export type SignalsFile = { date: string; signals: Signal[];
-  fno?: { date: string | null; ban_date: string | null } | null };
+  fno?: { date: string | null; ban_date: string | null; deliv_date?: string | null } | null };
+
+export type OiTag = "long_buildup" | "short_buildup" | "short_covering" | "long_unwinding" | "neutral";
+export type FnoRow = { symbol: string; name: string | null; sector: string | null; close: number;
+  chg_pct: number | null; oi_chg_pct: number | null; oi_5d_pct: number | null; tag: OiTag | null;
+  tag_days: number; vol_x: number | null; deliv_pct: number | null; deliv_x: number | null;
+  turnover_cr: number | null; banned: boolean; picked: string[] };
+export type SqueezeRow = FnoRow & { width_rank_pct: number | null; tight_days: number;
+  sessions_left: number; place: "inside" | "above" | "below"; upper: number; lower: number;
+  to_upper_pct: number | null; to_lower_pct: number | null };
+export type FnoFile = { date: string; stocks: FnoRow[]; squeeze: SqueezeRow[];
+  tags: { price_pct: number; oi_pct: number } };
+export type HoldTest = { tuning_r: number | null; validation_r: number | null; trades: number; enough: boolean };
 
 // ------------------------------------------------------------------ futures test reports
 export type FnoSide = "all" | "long" | "short";
@@ -161,6 +174,7 @@ export type StrategyCard = {
   number: number; key: string; name: string; category: string; description: string;
   rules: string[]; params: Record<string, unknown>; signals_today: number; rank: number | null;
   market?: "cash" | "futures"; sides?: Record<"long" | "short", BtSummary | null> | null;
+  holds?: Record<string, Record<"long" | "short", HoldTest>> | null;
   backtest: BtSummary | null; equity_curve: [string, number][];
   monte_carlo?: { ret_p5: number; ret_p50: number; ret_p95: number; dd_p5: number;
     prob_losing_year_pct: number } | null;

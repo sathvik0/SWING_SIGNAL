@@ -225,6 +225,12 @@ def intraday_refresh(mode: str = "auto") -> dict:
     return JOBS.start("intraday", work)
 
 
+@app.get("/api/fno")
+def fno_watch() -> Any:
+    """Squeeze watchlist and open interest table."""
+    return read_snapshot("fno.json")
+
+
 @app.get("/api/coverage")
 def coverage() -> Any:
     """Which NSE files are loaded and which days have gaps."""

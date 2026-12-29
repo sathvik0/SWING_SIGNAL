@@ -1,0 +1,61 @@
+# Runs refresh.bat on a real Windows machine, on a small stock list, whenever it changes.
+name: Windows refresh.bat
+
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - "refresh.bat"
+      - "scripts/local_app.py"
+      - "pyproject.toml"
+      - ".github/workflows/windows.yml"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: windows-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Small test configuration
+        shell: python
+        run: |
+          import os, pathlib, re
+          s = pathlib.Path("config.yaml").read_text(encoding="utf-8")
+          s, n = re.subn(r"(?m)^(  universe:\s*)nifty500", r"\1nifty50", s)
+          assert n == 1
+          out = pathlib.Path(os.environ["RUNNER_TEMP"], "config.yaml")
+          out.write_text(s, encoding="utf-8")
+          with open(os.environ["GITHUB_ENV"], "a") as f:
+              f.write(f"SWING_CONFIG={out}\n")
+      - name: First run
+        shell: cmd
+        run: refresh.bat --once --no-browser < NUL
+      - name: Second run (nothing to install, uses the saved data)
+        shell: cmd
+        run: refresh.bat --once --no-browser < NUL
+      - name: Check the results
+        shell: python
+        run: |
+          import json, pathlib
+          d = pathlib.Path("data/snapshot")
+          s = json.loads((d / "signals.json").read_text(encoding="utf-8"))
+          print(s["date"], len(s["signals"]), "signals, futures files:", s["fno"])
+          c = json.loads((d / "strategies.json").read_text(encoding="utf-8"))["strategies"]
+          print(len(c), "strategies,", sum(x["backtest"] is not None for x in c), "tested")
+          assert len(c) == 23 and all(x["backtest"] for x in c)
+          assert s["fno"] and s["fno"]["date"]
+          assert pathlib.Path("frontend/dist/index.html").exists()
+      - name: Log
+        if: always()
+        shell: bash
+        run: tail -n 60 logs/local_app.log logs/swing.log || true

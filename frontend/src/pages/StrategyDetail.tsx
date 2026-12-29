@@ -15,7 +15,7 @@ export default function StrategyDetail() {
       {s && (
         <div className="card">
           <h1 className="text-xl font-semibold"><span className="muted">{s.number}.</span> {s.name}</h1>
-          <div className="muted mb-2 text-xs">{s.market === "futures" ? "Futures, buy and sell short" : CATEGORY_LABEL[s.category]} · <Link className="underline" to={`/signals?strategy=${s.key}`}>{s.signals_today} signal{s.signals_today === 1 ? "" : "s"} today</Link></div>
+          <div className="muted mb-2 text-xs">{s.market === "futures" ? (s.sides?.short?.trades ? "Futures, buy and sell short" : "Futures, buy only") : CATEGORY_LABEL[s.category]} · <Link className="underline" to={`/signals?strategy=${s.key}`}>{s.signals_today} signal{s.signals_today === 1 ? "" : "s"} today</Link></div>
           <p className="mb-2 text-sm">{s.description}</p>
           <ul className="list-disc space-y-0.5 pl-5 text-sm">{s.rules.map((x) => <li key={x}>{x}</li>)}</ul>
           <details className="mt-2 text-xs"><summary className="muted cursor-pointer">Parameters</summary>

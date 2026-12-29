@@ -262,7 +262,7 @@ def load_report(cfg: AppConfig, key: str) -> dict | None:
 
 
 def load_trades(cfg: AppConfig, key: str) -> pd.DataFrame:
-    p = report_dir(cfg) / f"{key}_trades.csv"
+    p = report_dir(cfg) / f"{key}_trades.csv.gz"
     if not p.exists():
         return pd.DataFrame()
     t = pd.read_csv(p)
@@ -281,7 +281,9 @@ def save(cfg: AppConfig, rep: dict, trades: pd.DataFrame, key: str) -> dict:
         for c in ("signal_date", "entry_date", "exit_date"):
             t[c] = pd.to_datetime(t[c]).dt.date
         t = t.sort_values(["signal_date", "symbol"]).round(4)
-    t.to_csv(d / f"{rep['strategy']}_trades.csv", index=False)
+    # mtime fixed, so the same trades always give the same file
+    t.to_csv(d / f"{rep['strategy']}_trades.csv.gz", index=False,
+             compression={"method": "gzip", "mtime": 1})
     return rep
 
 
