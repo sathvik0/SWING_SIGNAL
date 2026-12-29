@@ -1,5 +1,6 @@
 import { Link, useParams } from "react-router-dom";
 import type { FnoReport, Report, StrategyCard } from "../api";
+import { ConfirmCard } from "../components/Confirm";
 import FuturesReport from "../components/FuturesReport";
 import ReportView from "../components/ReportView";
 import { CATEGORY_LABEL, Loading, useData } from "../lib";
@@ -23,6 +24,7 @@ export default function StrategyDetail() {
         </div>
       )}
       {r ? "profiles" in r ? <FuturesReport r={r} /> : <ReportView r={r} /> : <Loading error={error} />}
+      <ConfirmCard strategy={key} />
     </div>
   );
 }

@@ -383,6 +383,30 @@ average and a close in the top 25% of the day's range.
   short buildup price down and OI up, short covering price up and OI down, long unwinding both
   down. A price move under 0.5% or an OI change under 1% is neutral (`fno.tags`).
 
+### Open interest and delivery on the share strategies
+
+Every share signal on an F&O stock shows that day's OI tag and delivery against its 20-day
+average. **Swing → All signals** can filter by both. NSE publishes the figures late in the
+evening, so after an afternoon refresh they still read "not out yet".
+
+`python -m backend.backtest.confirm` runs all 19 share strategies with and without four fixed
+filters, on the same F&O stocks and dates, using NSE's own prices (about 3 minutes; needs the
+futures history). Results are in `data/fno_backtest/confirm.json` and on **Strategies → OI and
+delivery filters**. Signals after 2024 are locked for the final test.
+
+| Filter | Helped | Made worse | No clear difference | Too few trades |
+|---|---|---|---|---|
+| Long buildup | 1 | 2 | 7 | 9 |
+| Not short buildup | 6 | 0 | 12 | 1 |
+| Higher delivery | 1 | 1 | 15 | 2 |
+| Long buildup + higher delivery | 0 | 2 | 4 | 13 |
+
+"Helped" means better in 2017–2022 and in 2023–2024, at least 100 trades in each, and a 95%
+range above zero for the two together. The gains from "not short buildup" are small (0.007R to
+0.035R per trade), and the strategies it helps often pick the same stocks on the same days, so
+they are not six separate proofs. 51 comparisons had enough trades: about one could look
+helpful by luck.
+
 ```bash
 python -m backend.data.fno_cli update          # the data, once
 python -m backend.backtest.fno_report          # test every futures strategy, about 70 s

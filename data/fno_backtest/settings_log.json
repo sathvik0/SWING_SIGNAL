@@ -207,5 +207,811 @@
     "expectancy_r": -0.001
    }
   }
+ },
+ {
+  "key": "f-fccc2fb49dcf",
+  "strategy": "trend_pullback with filters",
+  "first_run": "2026-12-29",
+  "params": {
+   "swing_bars": 10,
+   "stop_buffer_pct": 0.1,
+   "atr_mult": 1.5,
+   "target1_r": 2.0,
+   "target2_r": 3.0,
+   "entry_buffer_pct": 0.1
+  },
+  "settings": {
+   "price_pct": 0.5,
+   "oi_pct": 1.0,
+   "min_deliv_x": 1.0
+  },
+  "filters": [
+   "long_buildup",
+   "no_short_buildup",
+   "delivery",
+   "both"
+  ],
+  "tuning": {
+   "long_buildup": {
+    "trades": 1635,
+    "expectancy_r": 0.007
+   },
+   "no_short_buildup": {
+    "trades": 3589,
+    "expectancy_r": -0.034
+   },
+   "delivery": {
+    "trades": 2239,
+    "expectancy_r": -0.021
+   },
+   "both": {
+    "trades": 757,
+    "expectancy_r": -0.016
+   }
+  }
+ },
+ {
+  "key": "f-c39a0e292405",
+  "strategy": "base_breakout with filters",
+  "first_run": "2026-12-29",
+  "params": {
+   "swing_bars": 10,
+   "stop_buffer_pct": 0.1,
+   "atr_mult": 1.5,
+   "target1_r": 2.0,
+   "target2_r": 3.0,
+   "entry_buffer_pct": 0.1,
+   "base_bars": 30,
+   "max_base_depth_pct": 15.0,
+   "min_volume_ratio": 1.5
+  },
+  "settings": {
+   "price_pct": 0.5,
+   "oi_pct": 1.0,
+   "min_deliv_x": 1.0
+  },
+  "filters": [
+   "long_buildup",
+   "no_short_buildup",
+   "delivery",
+   "both"
+  ],
+  "tuning": {
+   "long_buildup": {
+    "trades": 995,
+    "expectancy_r": -0.022
+   },
+   "no_short_buildup": {
+    "trades": 1427,
+    "expectancy_r": -0.089
+   },
+   "delivery": {
+    "trades": 508,
+    "expectancy_r": -0.167
+   },
+   "both": {
+    "trades": 296,
+    "expectancy_r": -0.077
+   }
+  }
+ },
+ {
+  "key": "f-2189897b4643",
+  "strategy": "vcp with filters",
+  "first_run": "2026-12-29",
+  "params": {
+   "swing_bars": 10,
+   "stop_buffer_pct": 0.1,
+   "atr_mult": 1.5,
+   "target1_r": 2.0,
+   "target2_r": 3.0,
+   "entry_buffer_pct": 0.1,
+   "lookback": 90,
+   "swing_k": 3,
+   "min_contractions": 2,
+   "max_contractions": 4,
+   "max_last_depth_pct": 10.0,
+   "max_volume_ratio": 0.8,
+   "max_from_high_pct": 25.0
+  },
+  "settings": {
+   "price_pct": 0.5,
+   "oi_pct": 1.0,
+   "min_deliv_x": 1.0
+  },
+  "filters": [
+   "long_buildup",
+   "no_short_buildup",
+   "delivery",
+   "both"
+  ],
+  "tuning": {
+   "long_buildup": {
+    "trades": 105,
+    "expectancy_r": 0.29
+   },
+   "no_short_buildup": {
+    "trades": 400,
+    "expectancy_r": 0.111
+   },
+   "delivery": {
+    "trades": 237,
+    "expectancy_r": -0.108
+   },
+   "both": {
+    "trades": 45,
+    "expectancy_r": -0.121
+   }
+  }
+ },
+ {
+  "key": "f-522f64be2861",
+  "strategy": "high_momentum with filters",
+  "first_run": "2026-12-29",
+  "params": {
+   "swing_bars": 10,
+   "stop_buffer_pct": 0.1,
+   "atr_mult": 1.5,
+   "target1_r": 2.0,
+   "target2_r": 3.0,
+   "entry_buffer_pct": 0.1,
+   "max_from_high_pct": 5.0,
+   "min_rs_rank": 80.0
+  },
+  "settings": {
+   "price_pct": 0.5,
+   "oi_pct": 1.0,
+   "min_deliv_x": 1.0
+  },
+  "filters": [
+   "long_buildup",
+   "no_short_buildup",
+   "delivery",
+   "both"
+  ],
+  "tuning": {
+   "long_buildup": {
+    "trades": 707,
+    "expectancy_r": -0.055
+   },
+   "no_short_buildup": {
+    "trades": 968,
+    "expectancy_r": 0.007
+   },
+   "delivery": {
+    "trades": 717,
+    "expectancy_r": -0.039
+   },
+   "both": {
+    "trades": 397,
+    "expectancy_r": -0.12
+   }
+  }
+ },
+ {
+  "key": "f-a492fd29d081",
+  "strategy": "rsi2_trend with filters",
+  "first_run": "2026-12-29",
+  "params": {
+   "disaster_atr": 3.0,
+   "time_stop_days": 10,
+   "max_rsi2": 10.0
+  },
+  "settings": {
+   "price_pct": 0.5,
+   "oi_pct": 1.0,
+   "min_deliv_x": 1.0
+  },
+  "filters": [
+   "long_buildup",
+   "no_short_buildup",
+   "delivery",
+   "both"
+  ],
+  "tuning": {
+   "long_buildup": {
+    "trades": 0,
+    "expectancy_r": null
+   },
+   "no_short_buildup": {
+    "trades": 3684,
+    "expectancy_r": 0.008
+   },
+   "delivery": {
+    "trades": 3814,
+    "expectancy_r": -0.008
+   },
+   "both": {
+    "trades": 0,
+    "expectancy_r": null
+   }
+  }
+ },
+ {
+  "key": "f-12a0ec64bf32",
+  "strategy": "bollinger_squeeze with filters",
+  "first_run": "2026-12-29",
+  "params": {
+   "swing_bars": 10,
+   "stop_buffer_pct": 0.1,
+   "atr_mult": 1.5,
+   "target1_r": 2.0,
+   "target2_r": 3.0,
+   "entry_buffer_pct": 0.1,
+   "bb_period": 20,
+   "bb_k": 2.0,
+   "squeeze_lookback": 126,
+   "squeeze_recent_days": 10
+  },
+  "settings": {
+   "price_pct": 0.5,
+   "oi_pct": 1.0,
+   "min_deliv_x": 1.0
+  },
+  "filters": [
+   "long_buildup",
+   "no_short_buildup",
+   "delivery",
+   "both"
+  ],
+  "tuning": {
+   "long_buildup": {
+    "trades": 416,
+    "expectancy_r": -0.029
+   },
+   "no_short_buildup": {
+    "trades": 665,
+    "expectancy_r": -0.002
+   },
+   "delivery": {
+    "trades": 283,
+    "expectancy_r": 0.026
+   },
+   "both": {
+    "trades": 159,
+    "expectancy_r": -0.011
+   }
+  }
+ },
+ {
+  "key": "f-2087d151c534",
+  "strategy": "inside_bar_nr7 with filters",
+  "first_run": "2026-12-29",
+  "params": {
+   "swing_bars": 10,
+   "stop_buffer_pct": 0.1,
+   "atr_mult": 1.5,
+   "target1_r": 2.0,
+   "target2_r": 3.0,
+   "entry_buffer_pct": 0.1
+  },
+  "settings": {
+   "price_pct": 0.5,
+   "oi_pct": 1.0,
+   "min_deliv_x": 1.0
+  },
+  "filters": [
+   "long_buildup",
+   "no_short_buildup",
+   "delivery",
+   "both"
+  ],
+  "tuning": {
+   "long_buildup": {
+    "trades": 1207,
+    "expectancy_r": -0.135
+   },
+   "no_short_buildup": {
+    "trades": 6157,
+    "expectancy_r": -0.209
+   },
+   "delivery": {
+    "trades": 4125,
+    "expectancy_r": -0.245
+   },
+   "both": {
+    "trades": 658,
+    "expectancy_r": -0.161
+   }
+  }
+ },
+ {
+  "key": "f-0dd545681051",
+  "strategy": "macd_cross with filters",
+  "first_run": "2026-12-29",
+  "params": {
+   "swing_bars": 10,
+   "stop_buffer_pct": 0.1,
+   "atr_mult": 1.5,
+   "target1_r": 2.0,
+   "target2_r": 3.0,
+   "entry_buffer_pct": 0.1
+  },
+  "settings": {
+   "price_pct": 0.5,
+   "oi_pct": 1.0,
+   "min_deliv_x": 1.0
+  },
+  "filters": [
+   "long_buildup",
+   "no_short_buildup",
+   "delivery",
+   "both"
+  ],
+  "tuning": {
+   "long_buildup": {
+    "trades": 996,
+    "expectancy_r": 0.037
+   },
+   "no_short_buildup": {
+    "trades": 2402,
+    "expectancy_r": 0.002
+   },
+   "delivery": {
+    "trades": 1088,
+    "expectancy_r": -0.007
+   },
+   "both": {
+    "trades": 369,
+    "expectancy_r": 0.072
+   }
+  }
+ },
+ {
+  "key": "f-de26e10557c2",
+  "strategy": "cumulative_rsi with filters",
+  "first_run": "2026-12-29",
+  "params": {
+   "disaster_atr": 3.0,
+   "time_stop_days": 10,
+   "max_cum_rsi": 35.0,
+   "exit_rsi": 65.0
+  },
+  "settings": {
+   "price_pct": 0.5,
+   "oi_pct": 1.0,
+   "min_deliv_x": 1.0
+  },
+  "filters": [
+   "long_buildup",
+   "no_short_buildup",
+   "delivery",
+   "both"
+  ],
+  "tuning": {
+   "long_buildup": {
+    "trades": 130,
+    "expectancy_r": 0.049
+   },
+   "no_short_buildup": {
+    "trades": 3731,
+    "expectancy_r": 0.007
+   },
+   "delivery": {
+    "trades": 3311,
+    "expectancy_r": 0.002
+   },
+   "both": {
+    "trades": 65,
+    "expectancy_r": -0.01
+   }
+  }
+ },
+ {
+  "key": "f-e956999e5fc6",
+  "strategy": "double_sevens with filters",
+  "first_run": "2026-12-29",
+  "params": {
+   "disaster_atr": 3.0,
+   "time_stop_days": 10,
+   "days": 7
+  },
+  "settings": {
+   "price_pct": 0.5,
+   "oi_pct": 1.0,
+   "min_deliv_x": 1.0
+  },
+  "filters": [
+   "long_buildup",
+   "no_short_buildup",
+   "delivery",
+   "both"
+  ],
+  "tuning": {
+   "long_buildup": {
+    "trades": 0,
+    "expectancy_r": null
+   },
+   "no_short_buildup": {
+    "trades": 4659,
+    "expectancy_r": 0.004
+   },
+   "delivery": {
+    "trades": 4560,
+    "expectancy_r": -0.016
+   },
+   "both": {
+    "trades": 0,
+    "expectancy_r": null
+   }
+  }
+ },
+ {
+  "key": "f-029242967ed0",
+  "strategy": "three_lower_lows with filters",
+  "first_run": "2026-12-29",
+  "params": {
+   "disaster_atr": 3.0,
+   "time_stop_days": 10,
+   "days": 3
+  },
+  "settings": {
+   "price_pct": 0.5,
+   "oi_pct": 1.0,
+   "min_deliv_x": 1.0
+  },
+  "filters": [
+   "long_buildup",
+   "no_short_buildup",
+   "delivery",
+   "both"
+  ],
+  "tuning": {
+   "long_buildup": {
+    "trades": 274,
+    "expectancy_r": -0.023
+   },
+   "no_short_buildup": {
+    "trades": 2555,
+    "expectancy_r": -0.018
+   },
+   "delivery": {
+    "trades": 1960,
+    "expectancy_r": -0.014
+   },
+   "both": {
+    "trades": 127,
+    "expectancy_r": -0.007
+   }
+  }
+ },
+ {
+  "key": "f-c32df78be486",
+  "strategy": "bollinger_pctb with filters",
+  "first_run": "2026-12-29",
+  "params": {
+   "disaster_atr": 3.0,
+   "time_stop_days": 10,
+   "bb_period": 20,
+   "bb_k": 2.0
+  },
+  "settings": {
+   "price_pct": 0.5,
+   "oi_pct": 1.0,
+   "min_deliv_x": 1.0
+  },
+  "filters": [
+   "long_buildup",
+   "no_short_buildup",
+   "delivery",
+   "both"
+  ],
+  "tuning": {
+   "long_buildup": {
+    "trades": 22,
+    "expectancy_r": -0.076
+   },
+   "no_short_buildup": {
+    "trades": 913,
+    "expectancy_r": 0.07
+   },
+   "delivery": {
+    "trades": 1015,
+    "expectancy_r": 0.047
+   },
+   "both": {
+    "trades": 13,
+    "expectancy_r": -0.216
+   }
+  }
+ },
+ {
+  "key": "f-29c2b96dce46",
+  "strategy": "ibs with filters",
+  "first_run": "2026-12-29",
+  "params": {
+   "disaster_atr": 3.0,
+   "time_stop_days": 3,
+   "max_ibs": 0.2,
+   "exit_ibs": 0.8,
+   "large_cap_universe": "nifty100",
+   "min_turnover_cr": 50.0
+  },
+  "settings": {
+   "price_pct": 0.5,
+   "oi_pct": 1.0,
+   "min_deliv_x": 1.0
+  },
+  "filters": [
+   "long_buildup",
+   "no_short_buildup",
+   "delivery",
+   "both"
+  ],
+  "tuning": {
+   "long_buildup": {
+    "trades": 243,
+    "expectancy_r": -0.008
+   },
+   "no_short_buildup": {
+    "trades": 6820,
+    "expectancy_r": -0.006
+   },
+   "delivery": {
+    "trades": 5817,
+    "expectancy_r": -0.01
+   },
+   "both": {
+    "trades": 62,
+    "expectancy_r": -0.009
+   }
+  }
+ },
+ {
+  "key": "f-fc6438b32d81",
+  "strategy": "rsi2_volume with filters",
+  "first_run": "2026-12-29",
+  "params": {
+   "disaster_atr": 3.0,
+   "time_stop_days": 10,
+   "max_rsi2": 5.0,
+   "min_volume_ratio": 2.0
+  },
+  "settings": {
+   "price_pct": 0.5,
+   "oi_pct": 1.0,
+   "min_deliv_x": 1.0
+  },
+  "filters": [
+   "long_buildup",
+   "no_short_buildup",
+   "delivery",
+   "both"
+  ],
+  "tuning": {
+   "long_buildup": {
+    "trades": 0,
+    "expectancy_r": null
+   },
+   "no_short_buildup": {
+    "trades": 71,
+    "expectancy_r": -0.047
+   },
+   "delivery": {
+    "trades": 148,
+    "expectancy_r": 0.009
+   },
+   "both": {
+    "trades": 0,
+    "expectancy_r": null
+   }
+  }
+ },
+ {
+  "key": "f-40d8929c524d",
+  "strategy": "gap_down_reclaim with filters",
+  "first_run": "2026-12-29",
+  "params": {
+   "disaster_atr": 3.0,
+   "time_stop_days": 10,
+   "min_gap_pct": 2.0
+  },
+  "settings": {
+   "price_pct": 0.5,
+   "oi_pct": 1.0,
+   "min_deliv_x": 1.0
+  },
+  "filters": [
+   "long_buildup",
+   "no_short_buildup",
+   "delivery",
+   "both"
+  ],
+  "tuning": {
+   "long_buildup": {
+    "trades": 0,
+    "expectancy_r": null
+   },
+   "no_short_buildup": {
+    "trades": 334,
+    "expectancy_r": 0.039
+   },
+   "delivery": {
+    "trades": 194,
+    "expectancy_r": 0.036
+   },
+   "both": {
+    "trades": 0,
+    "expectancy_r": null
+   }
+  }
+ },
+ {
+  "key": "f-066b85c221e2",
+  "strategy": "darvas_box with filters",
+  "first_run": "2026-12-29",
+  "params": {
+   "box_window": 60,
+   "confirm_days": 3,
+   "near_high_pct": 3.0,
+   "high_lookback": 252,
+   "min_depth_pct": 3.0,
+   "max_depth_pct": 15.0,
+   "entry_buffer_pct": 0.1,
+   "stop_buffer_pct": 0.1,
+   "require_above_200dma": true,
+   "max_volume_dryup": null,
+   "stop_mode": "box_bottom",
+   "atr_mult": 1.5,
+   "target1_r": 2.0,
+   "target2_r": 3.0
+  },
+  "settings": {
+   "price_pct": 0.5,
+   "oi_pct": 1.0,
+   "min_deliv_x": 1.0
+  },
+  "filters": [
+   "long_buildup",
+   "no_short_buildup",
+   "delivery",
+   "both"
+  ],
+  "tuning": {
+   "long_buildup": {
+    "trades": 311,
+    "expectancy_r": -0.088
+   },
+   "no_short_buildup": {
+    "trades": 806,
+    "expectancy_r": -0.003
+   },
+   "delivery": {
+    "trades": 464,
+    "expectancy_r": -0.051
+   },
+   "both": {
+    "trades": 124,
+    "expectancy_r": -0.171
+   }
+  }
+ },
+ {
+  "key": "f-7d8ab517cafa",
+  "strategy": "claude_strategy with filters",
+  "first_run": "2026-12-29",
+  "params": {
+   "disaster_atr": 3.0,
+   "time_stop_days": 10,
+   "min_dist_200dma_pct": 15,
+   "min_atr_pct": 3.0,
+   "min_rs6": 60,
+   "max_cum_rsi": 20
+  },
+  "settings": {
+   "price_pct": 0.5,
+   "oi_pct": 1.0,
+   "min_deliv_x": 1.0
+  },
+  "filters": [
+   "long_buildup",
+   "no_short_buildup",
+   "delivery",
+   "both"
+  ],
+  "tuning": {
+   "long_buildup": {
+    "trades": 1,
+    "expectancy_r": -0.216
+   },
+   "no_short_buildup": {
+    "trades": 332,
+    "expectancy_r": 0.06
+   },
+   "delivery": {
+    "trades": 327,
+    "expectancy_r": 0.074
+   },
+   "both": {
+    "trades": 1,
+    "expectancy_r": -0.216
+   }
+  }
+ },
+ {
+  "key": "f-ee0d21868033",
+  "strategy": "supertrend with filters",
+  "first_run": "2026-12-29",
+  "params": {
+   "atr_period": 10,
+   "multiplier": 3.0,
+   "entry_buffer_pct": 0.1,
+   "stop_buffer_pct": 0.1,
+   "target1_r": 2.0,
+   "max_risk_pct": 15.0
+  },
+  "settings": {
+   "price_pct": 0.5,
+   "oi_pct": 1.0,
+   "min_deliv_x": 1.0
+  },
+  "filters": [
+   "long_buildup",
+   "no_short_buildup",
+   "delivery",
+   "both"
+  ],
+  "tuning": {
+   "long_buildup": {
+    "trades": 481,
+    "expectancy_r": 0.103
+   },
+   "no_short_buildup": {
+    "trades": 943,
+    "expectancy_r": 0.072
+   },
+   "delivery": {
+    "trades": 369,
+    "expectancy_r": 0.069
+   },
+   "both": {
+    "trades": 167,
+    "expectancy_r": 0.148
+   }
+  }
+ },
+ {
+  "key": "f-ef62a9429c98",
+  "strategy": "liquidity_sweep with filters",
+  "first_run": "2026-12-29",
+  "params": {
+   "lookback": 20,
+   "min_age": 5,
+   "min_close_pos": 0.5,
+   "entry_buffer_pct": 0.1,
+   "stop_buffer_pct": 0.1,
+   "atr_mult": 3.0,
+   "target1_r": 2.0,
+   "target2_r": 3.0
+  },
+  "settings": {
+   "price_pct": 0.5,
+   "oi_pct": 1.0,
+   "min_deliv_x": 1.0
+  },
+  "filters": [
+   "long_buildup",
+   "no_short_buildup",
+   "delivery",
+   "both"
+  ],
+  "tuning": {
+   "long_buildup": {
+    "trades": 43,
+    "expectancy_r": 0.22
+   },
+   "no_short_buildup": {
+    "trades": 326,
+    "expectancy_r": 0.047
+   },
+   "delivery": {
+    "trades": 163,
+    "expectancy_r": 0.107
+   },
+   "both": {
+    "trades": 19,
+    "expectancy_r": 0.631
+   }
+  }
  }
 ]

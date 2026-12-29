@@ -59,6 +59,21 @@ def oi_row(s: FnoStock, cfg: AppConfig) -> dict[str, Any]:
     }
 
 
+OI_KEYS = ("oi_tag", "oi_chg_pct", "deliv_x")
+
+
+def tag_signals(signals: list[dict], date: str | None, stocks: list[dict]) -> None:
+    """Add that day's open interest tag and delivery multiple to share signals. `oi_known` is
+    False for an F&O stock when NSE's files for the signal's day are not in yet, and None for
+    a stock that is not in F&O."""
+    rows = {x["symbol"]: x for x in stocks}
+    for s in signals:
+        x = rows.get(s["ticker"])
+        known = None if x is None else s["date"] == date
+        s["oi_known"] = known
+        s.update({k: x["tag" if k == "oi_tag" else k] if known else None for k in OI_KEYS})
+
+
 def squeeze_row(strat: SqueezeOI, s: FnoStock) -> dict[str, Any] | None:
     """A stock that strategy 20 could trade at the next close: tight on at least one of the
     last sessions, and no signal since. None if it is not."""
@@ -142,7 +157,8 @@ def scan_fno(store: PriceStore, cfg: AppConfig, strategies: list[FnoStrategy],
                 **sig.to_dict(), "market": "futures", "name": row.get("name") or None,
                 "sector": row.get("industry") or None, "close": round(float(s.f.close.iloc[-1]), 2),
                 "lot": int(round(s.fut.lot[-1, k[0]])) if k else None, "sizing": None,
-                "oi_tag": oi_row(s, cfg)["tag"],
+                "oi_known": True, "oi_tag": (line := oi_row(s, cfg))["tag"],
+                "oi_chg_pct": line["oi_chg_pct"], "deliv_x": line["deliv_x"],
                 "holding": holding_plans(sig.entry_trigger, sig.risk_per_share, side, cfg),
             })
     picked: dict[str, list[str]] = {}

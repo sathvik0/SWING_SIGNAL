@@ -24,10 +24,12 @@ from typing import Any
 import pandas as pd
 
 from backend import picks as picks_module
+from backend.backtest import confirm
 from backend.backtest.data import load_backtest_data
 from backend.backtest.report import load_all_reports, load_trades, rank_key, run_all
 from backend.core.config import AppConfig, get_config
 from backend.data.store import PriceStore
+from backend.fno_scan import tag_signals
 from backend.futures_section import build_section, past_trades
 from backend.llm import commentary
 from backend.picks import top_picks
@@ -189,11 +191,14 @@ def run_daily(
 
     # ---- futures strategies: separate data, test and account, so they join in only here,
     # after the scores and picks that compare share strategies with each other
-    fut = None
+    fut = confirm_rep = None
     if cfg.fno.enabled:
         try:
             fut = build_section(store, cfg, force=(backtest == "force"))
+            if fut.watch:  # the same dicts are in the top picks
+                tag_signals(signals, fut.status["date"], fut.watch["stocks"])
             signals += fut.signals
+            confirm_rep = confirm.run(store, cfg, force=(backtest == "force"))
         except Exception:  # must never break the share scan
             log.exception("futures section failed")
 
@@ -237,6 +242,8 @@ def run_daily(
     if fut and fut.watch:
         write_json(out / "fno.json", {**fut.status, **fut.watch, "tags": cfg.fno.tags.model_dump(),
                                       "built": dt.datetime.now(dt.UTC).isoformat("T", "minutes")})
+    if confirm_rep:
+        write_json(out / "confirm.json", confirm_rep)
     write_json(out / "ml.json", {"enabled": cfg.ml.enabled, "report": ml_report})
     write_json(out / "stocks.json", {"date": reg["date"], "rows": rows})
     write_json(out / "picks.json", {

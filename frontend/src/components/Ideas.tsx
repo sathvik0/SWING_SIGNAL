@@ -2,6 +2,7 @@ import { useState, type ReactNode } from "react";
 import { Link } from "react-router-dom";
 import type { Idea, IdeaState, Intraday, Pick } from "../api";
 import { sessionPhase } from "../status";
+import { OiLine } from "./Confirm";
 import { VERDICT, clock, inr, num, pct, per1000, rupees, sizeFor, useSettings } from "../lib";
 
 export const STATE: Record<IdeaState, { label: string; cls: string }> = {
@@ -93,6 +94,7 @@ export function SwingCard({ p }: { p: Pick }) {
         <Cell label="Target 1" cls="pos">{num(b.target1, 1)}</Cell><Cell label="Target 2" cls="pos">{num(b.target2, 1)}</Cell>
         <Cell label="Quantity">{z.qty.toLocaleString("en-IN")}</Cell>
       </div>
+      <div className="mt-2"><OiLine s={b} /></div>
       <div className="mt-2 flex items-start justify-between gap-2 text-xs">
         <span className="muted">{b.strategy_name}{p.strategies.length > 1 && ` + ${p.strategies.length - 1} more agree`}{p.sector_rank && p.sector_of ? ` · sector #${p.sector_rank} of ${p.sector_of}` : ""}</span>
         <button className="shrink-0 underline" aria-expanded={open} onClick={() => setOpen(!open)}>{open ? "Less" : "Details"}</button>

@@ -95,6 +95,12 @@ class TagConfig(BaseModel):
     oi_pct: float = 1.0
 
 
+class ConfirmConfig(BaseModel):
+    """Delivery filter tested on the share strategies (backtest/confirm.py)."""
+
+    min_deliv_x: float = 1.0  # delivery % against its 20-day average; 1 = above average
+
+
 class FnoConfig(BaseModel):
     """F&O, delivery and corporate-action files from NSE's archive."""
 
@@ -106,6 +112,7 @@ class FnoConfig(BaseModel):
     vix_symbol: str = "^INDIAVIX"
     backtest_capital: float = 5_000_000  # ₹, futures backtests only
     tags: TagConfig = Field(default_factory=TagConfig)
+    confirm: ConfirmConfig = Field(default_factory=ConfirmConfig)
     futures: FuturesConfig = Field(default_factory=FuturesConfig)
 
 

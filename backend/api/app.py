@@ -231,6 +231,12 @@ def fno_watch() -> Any:
     return read_snapshot("fno.json")
 
 
+@app.get("/api/confirm")
+def confirm_report() -> Any:
+    """Share strategies with and without open interest and delivery filters."""
+    return read_snapshot("confirm.json")
+
+
 @app.get("/api/coverage")
 def coverage() -> Any:
     """Which NSE files are loaded and which days have gaps."""

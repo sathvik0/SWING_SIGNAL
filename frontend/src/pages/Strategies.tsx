@@ -1,6 +1,6 @@
-import { useState } from "react";
-import { Link } from "react-router-dom";
+import { Link, useSearchParams } from "react-router-dom";
 import type { Intraday, StrategyCard } from "../api";
+import { ConfirmList } from "../components/Confirm";
 import EquityChart from "../components/EquityChart";
 import { futVerdict, testYears } from "../components/Futures";
 import { CATEGORY_LABEL, Loading, VERDICT, num, pct, per1000, tone, useData } from "../lib";
@@ -8,17 +8,20 @@ import { CATEGORY_LABEL, Loading, VERDICT, num, pct, per1000, tone, useData } fr
 export default function Strategies() {
   const { data, error } = useData<{ strategies: StrategyCard[] }>("strategies");
   const { data: d } = useData<Intraday>("intraday");
-  const [tab, setTab] = useState<"swing" | "day">("swing");
+  const [params, setParams] = useSearchParams();
+  const tab = params.get("tab") ?? "swing", setTab = (t: string) => setParams({ tab: t });
   if (!data) return <Loading error={error} />;
   const futures = data.strategies.filter((s) => s.market === "futures");
   const ranked = data.strategies.filter((s) => s.market !== "futures").sort((a, b) => (a.rank ?? 99) - (b.rank ?? 99));
   return (
     <div className="space-y-3">
       <h1 className="text-xl font-semibold">Strategies</h1>
-      <div className="flex gap-1">
+      <div className="flex flex-wrap gap-1">
         <button className={`chip ${tab === "swing" ? "chip-on" : ""}`} onClick={() => setTab("swing")}>Swing ({data.strategies.length})</button>
         <button className={`chip ${tab === "day" ? "chip-on" : ""}`} onClick={() => setTab("day")}>Day trading ({d ? Object.keys(d.setups).length : "…"})</button>
+        <button className={`chip ${tab === "filters" ? "chip-on" : ""}`} onClick={() => setTab("filters")}>OI and delivery filters</button>
       </div>
+      {tab === "filters" && <ConfirmList />}
       {tab === "day" && (d ? <DayList d={d} /> : <Loading />)}
       {tab === "swing" && <>
       {futures.length > 0 && <FuturesList list={futures} />}

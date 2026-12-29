@@ -1,7 +1,8 @@
 import { Fragment, useMemo, useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
-import type { Pick, Signal, SignalsFile, StrategyCard } from "../api";
-import { FuturesDetail, SideTag } from "../components/Futures";
+import type { OiTag, Pick, Signal, SignalsFile, StrategyCard } from "../api";
+import { OiLine } from "../components/Confirm";
+import { FuturesDetail, OI_TAG, OiTagChip, SideTag } from "../components/Futures";
 import FuturesView, { type FuturesTab } from "../components/FuturesView";
 import { Cell, SwingCard } from "../components/Ideas";
 import Levels from "../components/Levels";
@@ -18,6 +19,7 @@ export default function Signals() {
   const [sector, setSector] = useState("");
   const [q, setQ] = useState("");
   const [minHit, setMinHit] = useState(0);
+  const [tag, setTag] = useState(""), [deliv, setDeliv] = useState(0), [uni, setUni] = useState("");
   const [open, setOpen] = useState<string | null>(null);
   const { data: picks } = useData<{ picks: Pick[] }>("picks");
   const tab = params.get("futures") as FuturesTab | null;
@@ -29,7 +31,8 @@ export default function Signals() {
   const rows = useMemo(() => (data?.signals ?? []).filter((s) =>
     (!strategy || s.strategy === strategy) && (!dir || (s.direction ?? "long") === dir) && (!cat || s.category === cat) && (!sector || s.sector === sector) &&
     (!q || s.ticker.includes(q.toUpperCase()) || (s.name ?? "").toLowerCase().includes(q.toLowerCase())) &&
-    (!minHit || (!s.hit_rate.hidden && (s.hit_rate.rate ?? 0) >= minHit))), [data, strategy, dir, cat, sector, q, minHit]);
+    (!tag || s.oi_tag === tag) && (!deliv || (s.deliv_x ?? 0) > deliv) && (!uni || (uni === "fno") === (s.market === "futures" || s.oi_known != null)) &&
+    (!minHit || (!s.hit_rate.hidden && (s.hit_rate.rate ?? 0) >= minHit))), [data, strategy, dir, cat, sector, q, minHit, tag, deliv, uni]);
   const sectors = useMemo(() => [...new Set((data?.signals ?? []).map((s) => s.sector).filter(Boolean))].sort() as string[], [data]);
   const rr = (s: Signal) => sizeSignal(s, settings).rr_target1;
   const { sorted, by, mark } = useSort<Signal>(rows, (s) => s.backtest?.expectancy_r ?? -9);
@@ -76,8 +79,18 @@ export default function Signals() {
         <select className="input" value={minHit} onChange={(e) => setMinHit(Number(e.target.value))}>
           <option value={0}>Any hit rate</option>{[30, 40, 50, 60, 70].map((v) => <option key={v} value={v}>Hit rate ≥ {v}%</option>)}
         </select>
+        <select className="input" aria-label="Stocks" value={uni} onChange={(e) => setUni(e.target.value)}>
+          <option value="">All stocks</option><option value="fno">F&amp;O stocks only</option><option value="other">Not in F&amp;O</option>
+        </select>
+        <select className="input" aria-label="Open interest tag" value={tag} onChange={(e) => setTag(e.target.value)}>
+          <option value="">Any OI tag</option>{(Object.keys(OI_TAG) as OiTag[]).map((k) => <option key={k} value={k}>{OI_TAG[k].label}</option>)}
+        </select>
+        <select className="input" aria-label="Delivery" value={deliv} onChange={(e) => setDeliv(Number(e.target.value))}>
+          <option value={0}>Any delivery</option><option value={1}>Delivery above normal</option><option value={1.5}>Delivery over 1.5x</option><option value={2}>Delivery over 2x</option>
+        </select>
         <span className="muted self-center text-xs">{sorted.length} shown</span>
       </div>
+      {(tag || deliv > 0) && <p className="text-xs">Only F&amp;O stocks have these figures. <Link className="underline" to="/strategies?tab=filters">Did filtering this way help in testing?</Link></p>}
       <div className="space-y-2 sm:hidden">
         {sorted.slice(0, limit).map((s) => {
           const id = s.ticker + s.strategy, z = sizeSignal(s, settings);
@@ -85,6 +98,7 @@ export default function Signals() {
             <div key={id} className="card !p-3">
               <div className="flex items-baseline gap-2"><Link to={`/stock/${s.ticker}`} className="font-semibold hover:underline">{s.ticker}</Link>{s.market === "futures" && <SideTag s={s} />}<Multi s={s} /><span className="muted truncate text-xs">{s.strategy_name}</span></div>
               <div className="mt-1 grid grid-cols-4 gap-2 text-sm"><Cell label="Entry">{num(s.entry_trigger, 1)}</Cell><Cell label="SL" cls="neg">{num(s.stop, 1)}</Cell><Cell label="Target 1" cls="pos">{num(s.target1, 1)}</Cell><Cell label={z.lots == null ? "Quantity" : "Lots"}>{z.lots == null ? z.qty : z.lots || "Too big"}</Cell></div>
+              <div className="mt-2"><OiLine s={s} /></div>
               <button className="mt-1 text-xs underline" aria-expanded={open === id} onClick={() => setOpen(open === id ? null : id)}>{open === id ? "Less" : "Details"}</button>
               {open === id && <div className="mt-2 space-y-2 text-sm">{s.market === "futures" ? <FuturesDetail s={s} /> : <><p>{s.rationale}</p><Levels s={s} /></>}</div>}
             </div>
@@ -101,6 +115,7 @@ export default function Signals() {
             <th className="num">Stop</th><th className="num">T1</th><th className="num">T2</th>
             <th className="num" onClick={() => by(rr)}>R:R{mark(rr)}</th>
             <th className="num">Qty</th>
+            <th className="num" onClick={() => by((s: Signal) => s.deliv_x ?? -1)}>Delivery</th>
             <th className="num" onClick={() => by((s: Signal) => (s.hit_rate.hidden ? null : s.hit_rate.rate))}>Hit rate</th>
             <th className="num" onClick={() => by((s: Signal) => s.backtest?.expectancy_r ?? -9)}>Exp. R</th>
             <th onClick={() => by("sector")}>Sector{mark("sector")}</th>
@@ -112,21 +127,23 @@ export default function Signals() {
               return (
                 <Fragment key={id}>
                   <tr className="cursor-pointer hover:bg-slate-50 dark:hover:bg-slate-800/50" onClick={() => setOpen(open === id ? null : id)}>
-                    <td><Link to={`/stock/${s.ticker}`} onClick={(e) => e.stopPropagation()} className="font-medium hover:underline">{s.ticker}</Link><Multi s={s} /></td>
+                    <td><Link to={`/stock/${s.ticker}`} onClick={(e) => e.stopPropagation()} className="font-medium hover:underline">{s.ticker}</Link><Multi s={s} />{s.oi_tag && <div><OiTagChip tag={s.oi_tag} /></div>}</td>
                     <td><span className="muted">{s.number}.</span> {s.strategy_name} {s.market === "futures" ? <SideTag s={s} /> : <span className="muted text-xs">{CATEGORY_LABEL[s.category]}</span>}</td>
                     <td className="num">{num(s.close)}</td>
                     <td className="num">{num(s.entry_trigger)} <span className="muted text-[10px]">{ENTRY_LABEL[s.entry_type]}</span></td>
                     <td className="num neg">{num(s.stop)}</td><td className="num pos">{num(s.target1)}</td><td className="num pos">{num(s.target2)}</td>
                     <td className="num">{num(z.rr_target1)}</td>
                     <td className="num">{z.lots == null ? <>{z.qty}{z.capped ? "*" : ""}</> : z.lots ? `${z.lots} lot${z.lots === 1 ? "" : "s"}` : "Too big"}</td>
+                    <td className="num">{s.deliv_x == null ? "–" : `${num(s.deliv_x, 1)}x`}</td>
                     <td className="num">{s.hit_rate.hidden ? <span className="muted">n&lt;50</span> : `${s.hit_rate.rate}%`}</td>
                     <td className="num">{signed(s.backtest?.expectancy_r)}</td>
                     <td className="max-w-40 truncate">{s.sector}</td>
                   </tr>
                   {open === id && (
-                    <tr><td colSpan={12} className="!whitespace-normal bg-slate-50 dark:bg-slate-900/60">
+                    <tr><td colSpan={13} className="!whitespace-normal bg-slate-50 dark:bg-slate-900/60">
                       <div className="sticky left-0 max-w-[min(100vw-40px,960px)] space-y-2 py-2">
                         {s.market === "futures" ? <FuturesDetail s={s} /> : <><div className="text-sm">{s.rationale}</div>
+                        <OiLine s={s} />
                         <Levels s={s} />
                         <div className="muted text-xs">Hit rate: {s.hit_rate.hidden ? s.hit_rate.reason : `${s.hit_rate.rate}% ${s.hit_rate.outcome} across ${s.hit_rate.sample} similar past signals (${s.hit_rate.matched_on.join(", ")})`}</div>
                         {s.ml_prob != null && <div className="muted text-xs">Model probability (phase 2, calibrated): {s.ml_prob}% · <a className="underline" href="#/model">how good is the model?</a></div>}

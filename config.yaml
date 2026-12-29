@@ -46,6 +46,8 @@ fno:                            # futures OI, delivery %, ban list, corporate ac
   tags:                         # long buildup, short covering...: smaller moves are "neutral"
     price_pct: 0.5
     oi_pct: 1.0
+  confirm:                      # delivery filter tested on the share strategies
+    min_deliv_x: 1.0            # delivery % vs its 20-day average; 1 = above average
   futures:                      # futures strategies (20 onwards): filters, sizing, testing
     risk_pct: 1.0               # % of backtest_capital per trade; skipped if one lot risks more
     max_open_positions: 10
