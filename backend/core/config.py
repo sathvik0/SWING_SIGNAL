@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import datetime as dt
 import os
 from functools import lru_cache
 from pathlib import Path
@@ -51,6 +52,42 @@ class BacktestConfig(BaseModel):
     intraday_cost_pct: float = 0.1  # round trip for day trades: brokerage, STT, charges, slippage
 
 
+class HoldingConfig(BaseModel):
+    """One way to manage a futures trade. Every profile is tested and reported separately."""
+
+    name: str
+    max_days: int  # out at the close of this trading day at the latest; entry day = day 1
+    target_r: float | None = None
+    trail: str | None = None  # "ema20" or "atr": the stop follows the price
+
+
+class FuturesConfig(BaseModel):
+    """How futures signals are filtered, sized and tested (backtest/futures.py)."""
+
+    risk_pct: float = 1.0  # % of fno.backtest_capital risked per trade
+    max_open_positions: int = 10
+    max_exposure_x: float = 3.0  # total contract value, as a multiple of the account
+    stop_atr: float = 1.5
+    trail_atr: float = 3.0
+    slippage_bps: float = 5.0  # per fill, rollovers included
+    roll_sessions: int = 2  # move to the next month this many sessions before expiry
+    min_avg_turnover_cr: float = 25.0  # shares, 20-day average
+    exclude_banned: bool = True
+    skip_results_days: int = 0  # skip signals this close to a results date; 0 = off
+    nifty_dma: int = 0  # longs only above / shorts only below this Nifty average; 0 = off
+    start: dt.date = dt.date(2017, 1, 1)
+    tune_end: dt.date = dt.date(2022, 12, 31)
+    validation_end: dt.date = dt.date(2024, 12, 31)  # everything later is the final test
+    holding: dict[str, HoldingConfig] = Field(default_factory=lambda: {
+        "short": HoldingConfig(name="Short swing", max_days=5, target_r=2.0),
+        "swing": HoldingConfig(name="Swing", max_days=10, target_r=2.0),
+        "positional_ema": HoldingConfig(name="Positional, 20 EMA trail", max_days=30,
+                                        trail="ema20"),
+        "positional_atr": HoldingConfig(name="Positional, 3x ATR trail", max_days=30,
+                                        trail="atr"),
+    })
+
+
 class FnoConfig(BaseModel):
     """F&O, delivery and corporate-action files from NSE's archive."""
 
@@ -61,6 +98,7 @@ class FnoConfig(BaseModel):
     min_members: int = 50  # fewer stocks than this in a file means it is broken
     vix_symbol: str = "^INDIAVIX"
     backtest_capital: float = 5_000_000  # ₹, futures backtests only
+    futures: FuturesConfig = Field(default_factory=FuturesConfig)
 
 
 class ScheduleConfig(BaseModel):

@@ -46,6 +46,7 @@ def scan_universe(
     as_of: dt.date | None = None,
 ) -> list[ScanResult]:
     strategies = strategies if strategies is not None else load_strategies(cfg.strategies)
+    strategies = [s for s in strategies if s.market == "cash"]
     universe = universe or cfg.data.universe
     symbols = store.get_symbols(universe)
     info = store.symbol_info(symbols)

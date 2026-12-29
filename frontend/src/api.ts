@@ -86,14 +86,20 @@ export type BtSummary = {
   cagr_pct: number | null; avg_hold_days: number; is_expectancy_r: number | null;
   oos_expectancy_r: number | null; oos_profit_factor: number | null; oos_flag: string | null;
   base_rate: number | null; start: string; end: string;
+  // futures strategies only: "is" = tuning years, "oos" = validation years
+  kind?: "futures"; tune_end?: string; enough?: boolean; ci?: [number, number] | null; outdated?: boolean;
 };
+
+export type Holding = { key: string; name: string; max_days: number; stop: number;
+  target: number | null; trail: string | null };
 
 export type Signal = {
   ticker: string; date: string; strategy: string; strategy_name: string; number: number;
   category: "trend" | "mean_reversion"; entry_trigger: number; stop: number;
   target1: number | null; target2: number | null; exit_rule: string; rationale: string;
   entry_type: "stop" | "open" | "close"; features: Record<string, unknown>;
-  name: string | null; sector: string | null; close: number; sizing: Sizing;
+  name: string | null; sector: string | null; close: number; sizing: Sizing | null;
+  direction?: "long" | "short"; market?: "cash" | "futures"; lot?: number | null; holding?: Holding[];
   backtest: BtSummary | null; hit_rate: HitRate; ml_prob?: number | null;
 };
 
@@ -122,9 +128,39 @@ export type Summary = {
   ai_available: boolean; nifty_chart: Chart; job?: Job | null;
 };
 
+export type SignalsFile = { date: string; signals: Signal[];
+  fno?: { date: string | null; ban_date: string | null } | null };
+
+// ------------------------------------------------------------------ futures test reports
+export type FnoSide = "all" | "long" | "short";
+export type FnoStats = {
+  trades: number; enough: boolean; win_rate?: number; expectancy_r?: number;
+  profit_factor?: number | null; avg_hold_days?: number; ci?: [number, number] | null;
+  avg_win_r?: number; avg_loss_r?: number; largest_loss_r?: number; gross_r?: number;
+  today_r?: number; target_rate?: number; mfe_r?: number; mae_r?: number; best_move_r?: number;
+  worst_move_r?: number; exits?: Record<string, number>;
+};
+type FnoAccount = { taken: number; not_taken: number; cagr_pct: number | null;
+  max_drawdown_pct: number | null; equity_curve?: [string, number][] };
+type FnoPeriod = "tuning" | "validation" | "both";
+export type FnoReport = {
+  kind: "futures"; strategy: string; capital: number; start: string; tune_end: string;
+  validation_end: string; min_trades: number; default_hold: string; generated_at: string;
+  outdated?: boolean; settings_tried?: number;
+  settings: { risk_pct: number; max_open_positions: number; max_exposure_x: number;
+    stop_atr: number; trail_atr: number; slippage_bps: number };
+  profiles: Record<string, { name: string; max_days: number; target_r: number | null;
+    trail: string | null; skipped: Record<string, number>;
+    sides: Record<FnoSide, Record<FnoPeriod, FnoStats> & { by_year?: Record<string, FnoStats>;
+      by_regime?: Record<string, FnoStats>; portfolio: Record<FnoPeriod, FnoAccount> }> }>;
+  forward: Record<FnoSide, Record<FnoPeriod, Record<string, { avg_pct: number | null;
+    up_pct: number | null }>>>;
+};
+
 export type StrategyCard = {
   number: number; key: string; name: string; category: string; description: string;
   rules: string[]; params: Record<string, unknown>; signals_today: number; rank: number | null;
+  market?: "cash" | "futures"; sides?: Record<"long" | "short", BtSummary | null> | null;
   backtest: BtSummary | null; equity_curve: [string, number][];
   monte_carlo?: { ret_p5: number; ret_p50: number; ret_p95: number; dd_p5: number;
     prob_losing_year_pct: number } | null;
@@ -199,7 +235,7 @@ export type StockDetail = {
   symbol: string; row: Row | null; chart: Chart; signals: Signal[];
   past_trades: { strategy: string; name: string; signal_date: string; entry_date: string;
     exit_date: string; entry: number; exit: number; ret_pct: number; r: number;
-    exit_reason: string; win: boolean }[];
+    exit_reason: string; win: boolean; direction?: "long" | "short" }[];
   past_summary: { trades: number; win_rate?: number; avg_r?: number;
     by_strategy?: Record<string, number> };
 };

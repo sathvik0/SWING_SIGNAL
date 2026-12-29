@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
-import { STATIC, get, send, type Job, type Report, type StrategyCard } from "../api";
+import { STATIC, get, send, type FnoReport, type Job, type Report, type StrategyCard } from "../api";
+import FuturesReport from "../components/FuturesReport";
 import ReportView from "../components/ReportView";
 import { Loading, useData } from "../lib";
 
@@ -44,19 +45,19 @@ export default function BacktestLab() {
             <select className="input mt-1 w-full" value={key} onChange={(e) => setKey(e.target.value)}>
               {data.strategies.map((s) => <option key={s.key} value={s.key}>{s.number}. {s.name}</option>)}
             </select></label>
-          <div className="grid grid-cols-2 gap-2">
+          {strat?.market === "futures" ? <p className="text-sm">Dates, costs and position limits are fixed in config.yaml so that tries can be compared. Each new set of parameters is counted, and the final test years stay locked.</p> : <div className="grid grid-cols-2 gap-2">
             <label className="text-sm">From<input type="date" className="input mt-1 w-full" value={start} onChange={(e) => setStart(e.target.value)} /></label>
             <label className="text-sm">To<input type="date" className="input mt-1 w-full" value={end} onChange={(e) => setEnd(e.target.value)} /></label>
             <label className="text-sm">Round-trip cost %<input className="input mt-1 w-full" placeholder="0.2" value={cost} onChange={(e) => setCost(e.target.value)} /></label>
             <label className="text-sm">Max positions<input className="input mt-1 w-full" placeholder="10" value={maxPos} onChange={(e) => setMaxPos(e.target.value)} /></label>
-          </div>
+          </div>}
           <button className="btn" disabled={STATIC || job?.status === "running"} onClick={run}>{job?.status === "running" ? "Running… (30–90 s)" : "Run backtest"}</button>
           {err && <div className="neg text-sm">{err}</div>}
         </div>
         <label className="text-sm">Parameters (JSON)
           <textarea className="input mt-1 h-56 w-full font-mono text-xs" value={params} onChange={(e) => setParams(e.target.value)} /></label>
       </div>
-      {job?.status === "done" && job.result ? <ReportView r={job.result as Report} /> : null}
+      {job?.status === "done" && job.result ? "profiles" in (job.result as object) ? <FuturesReport r={job.result as FnoReport} /> : <ReportView r={job.result as Report} /> : null}
     </div>
   );
 }

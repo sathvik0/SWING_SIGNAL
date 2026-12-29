@@ -195,6 +195,19 @@ class FnoStore:
         with self.engine.connect() as conn:
             return list(conn.execute(select(FnoBan.symbol).where(FnoBan.date == day)).scalars())
 
+    def ban_for_entry_after(self, day: dt.date) -> tuple[dt.date | None, list[str]]:
+        """The ban list that applies to a trade opened on the session after `day`, which NSE
+        publishes the evening before. Falls back to the list of `day` itself while the next
+        one is not loaded. An "ok" file with no rows is a real, empty list."""
+        t = NseFile
+        with self.engine.connect() as conn:
+            days = conn.execute(select(t.date).where(
+                t.source == "ban", t.status == "ok", t.date >= day,
+                t.date <= day + dt.timedelta(days=10)).order_by(t.date)).scalars().all()
+        later = [d for d in days if d > day]
+        use = later[0] if later else (days[0] if days else None)
+        return use, self.banned(use) if use else []
+
     # ------------------------------------------------------------------ renames
     @cached_property
     def _changes(self) -> pd.DataFrame:
@@ -376,12 +389,14 @@ class FnoStore:
         return m
 
     # ------------------------------------------------------------------ adjusted series
-    def cash(self, symbol: str, adjusted: bool = True) -> pd.DataFrame:
-        """Daily cash bars, by default on today's share basis."""
+    def cash(self, symbol: str, adjusted: bool = True,
+             splits: pd.Series | None = None) -> pd.DataFrame:
+        """Daily cash bars, by default on today's share basis. Pass `splits` (from
+        split_factors) when it is already known, to save looking it up again."""
         d = self._load(NseCash, ["date", *CASH_COLUMNS], symbol)
         d = d.drop_duplicates("date").set_index("date").sort_index().astype(float)
         if adjusted and len(d):
-            m = self._scale(d.index, self.split_factors(symbol))
+            m = self._scale(d.index, self.split_factors(symbol) if splits is None else splits)
             for c in ("open", "high", "low", "close", "prev_close"):
                 d[c] = d[c] / m
             d["volume"] = d["volume"] * m
@@ -402,24 +417,29 @@ class FnoStore:
         d["expiry"] = pd.to_datetime(d["expiry"])
         return d.sort_values(["date", "expiry"]).reset_index(drop=True)
 
-    def open_interest(self, symbol: str) -> pd.DataFrame:
+    def open_interest(self, symbol: str, futures: pd.DataFrame | None = None,
+                      splits: pd.Series | None = None) -> pd.DataFrame:
         """Per day: `oi` = shares over all live expiries on today's share basis, and
         `oi_chg_pct` = like-for-like change on the previous session.
 
         The change is NaN, never a guess, when the previous session's file is missing and on
         the day a demerger takes effect.
         """
-        f = self.futures(symbol)
+        f = self.futures(symbol) if futures is None else futures
         cols = ["oi", "oi_chg_pct", "expiries"]
         if f.empty:
             return pd.DataFrame(columns=cols)
-        w = f.pivot(index="date", columns="expiry", values="oi").astype(float)
-        m = self._scale(w.index, self.split_factors(symbol))
+        # one contract per month. Not keyed on the expiry date: NSE sometimes moves it while
+        # the contract is trading (29 to 28 June 2023), which would look like new positions
+        month = f["expiry"].dt.to_period("M")
+        w = f.assign(month=month).pivot(index="date", columns="month", values="oi").astype(float)
+        last = f.groupby(month)["expiry"].last()  # rows are in date order: the final date
+        m = self._scale(w.index, self.split_factors(symbol) if splits is None else splits)
         w = w.mul(m, axis=0)
         total = w.sum(axis=1)
         prev = w.shift(1)
         # contracts still alive today, valued yesterday (a contract first listed today was 0)
-        alive = np.asarray(w.columns)[None, :] >= np.asarray(w.index)[:, None]
+        alive = last.reindex(w.columns).to_numpy()[None, :] >= w.index.to_numpy()[:, None]
         base = prev.where(alive).sum(axis=1)
         chg = (total / base.where(base > 0) - 1) * 100
         sess = self._fo_sessions
@@ -442,6 +462,27 @@ class FnoStore:
         ok = d["status"] == "ok"
         out = pd.Series(~ok.shift(1, fill_value=True).to_numpy(), index=pd.to_datetime(d["date"]))
         return out[ok.to_numpy()]
+
+    def sessions(self) -> pd.DatetimeIndex:
+        """Every day with a futures file."""
+        return pd.DatetimeIndex(self._fo_sessions.index)
+
+    def value_events(self, symbol: str) -> list[pd.Timestamp]:
+        """Demergers and rights issues: the price drops because value left the share, and it
+        is not adjusted for. Signals and trades that touch these days are not reliable."""
+        a = self._load_actions(symbol)
+        return sorted(a.loc[a["kind"].isin(["demerger", "rights"]), "ex_date"].unique())
+
+    def all_symbols(self) -> list[str]:
+        """Every stock that was ever in F&O, under today's name."""
+        q = select(FnoMember.symbol, func.max(FnoMember.date)).group_by(FnoMember.symbol)
+        with self.engine.connect() as conn:
+            return sorted({self.canonical(s, d) for s, d in conn.execute(q).all()})
+
+    def ban_days(self, symbol: str) -> pd.DatetimeIndex:
+        """Trade dates on which new positions were not allowed (published the evening before)."""
+        d = self._load(FnoBan, ["date"], symbol)
+        return pd.DatetimeIndex(sorted(pd.to_datetime(d["date"]).unique()))
 
     def results_dates(self, symbol: str) -> pd.DataFrame:
         """Board meetings for financial results: meeting_date, announced."""

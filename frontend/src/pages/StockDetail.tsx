@@ -3,6 +3,7 @@ import { Link, useParams } from "react-router-dom";
 import type { Intraday, StockDetail as SD } from "../api";
 import CandleChart, { type Level } from "../components/CandleChart";
 import { IdeaCard } from "../components/Ideas";
+import { FuturesDetail, SideTag } from "../components/Futures";
 import Levels from "../components/Levels";
 import Stat from "../components/Stat";
 import { useRefresh } from "../refresh";
@@ -70,11 +71,11 @@ export default function StockDetail() {
         <div className="space-y-2">
           {ordered.map((s) => (
             <div key={s.strategy} className="card space-y-2">
-              <div className="flex flex-wrap justify-between gap-2"><b>{s.number}. {s.strategy_name}</b><span className="muted text-xs">{CATEGORY_LABEL[s.category]}</span></div>
-              <p className="text-sm">{s.rationale}</p>
+              <div className="flex flex-wrap justify-between gap-2"><b>{s.number}. {s.strategy_name}</b>{s.market === "futures" ? <SideTag s={s} /> : <span className="muted text-xs">{CATEGORY_LABEL[s.category]}</span>}</div>
+              {s.market === "futures" ? <><div className="text-sm">Signal from {day(s.date)}: entry about {num(s.entry_trigger)}, stop {num(s.stop)}, target {num(s.target1)}.</div><FuturesDetail s={s} /></> : <><p className="text-sm">{s.rationale}</p>
               <Levels s={s} />
               <div className="muted text-xs">Hit rate: {s.hit_rate.hidden ? s.hit_rate.reason : `${s.hit_rate.rate}% ${s.hit_rate.outcome} (n=${s.hit_rate.sample})`}
-                {s.backtest && ` · strategy expectancy ${signed(s.backtest.expectancy_r)}R, PF ${num(s.backtest.profit_factor)}`}</div>
+                {s.backtest && ` · strategy expectancy ${signed(s.backtest.expectancy_r)}R, PF ${num(s.backtest.profit_factor)}`}</div></>}
             </div>
           ))}
           {!d.signals.length && <div className="card muted text-sm">No strategy fires on this stock today.</div>}
@@ -88,7 +89,7 @@ export default function StockDetail() {
             <table className="tbl">
               <thead><tr><th>Signal</th><th>Strategy</th><th className="num">Entry</th><th className="num">Exit</th><th className="num">Return</th><th className="num">R</th><th>Exit</th><th>Closed</th></tr></thead>
               <tbody>{d.past_trades.map((t, i) => (
-                <tr key={i}><td>{t.signal_date}</td><td>{t.name}</td><td className="num">{num(t.entry)}</td><td className="num">{num(t.exit)}</td>
+                <tr key={i}><td>{t.signal_date}</td><td>{t.name}{t.direction === "short" && " (short)"}{t.direction === "long" && " (futures)"}</td><td className="num">{num(t.entry)}</td><td className="num">{num(t.exit)}</td>
                   <td className={`num ${tone(t.ret_pct)}`}>{pct(t.ret_pct, 2, true)}</td><td className={`num ${tone(t.r)}`}>{signed(t.r)}</td>
                   <td className="muted">{t.exit_reason.replace(/_/g, " ")}</td><td className="muted">{t.exit_date}</td></tr>
               ))}</tbody>

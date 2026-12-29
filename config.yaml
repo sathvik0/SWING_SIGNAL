@@ -43,6 +43,27 @@ fno:                            # futures OI, delivery %, ban list, corporate ac
   vix_symbol: "^INDIAVIX"
   backtest_capital: 5000000     # ₹, futures backtests only (one lot rarely fits 1% of ₹10 lakh);
                                 # everything else keeps using sizing.capital
+  futures:                      # futures strategies (20 onwards): filters, sizing, testing
+    risk_pct: 1.0               # % of backtest_capital per trade; skipped if one lot risks more
+    max_open_positions: 10
+    max_exposure_x: 3.0         # total contract value, as a multiple of the account
+    stop_atr: 1.5               # first stop, x ATR(14)
+    trail_atr: 3.0              # for the "atr" trail below
+    slippage_bps: 5             # per fill, rollovers included
+    roll_sessions: 2            # move to the next month this many sessions before expiry
+    min_avg_turnover_cr: 25     # ₹ crore of shares a day, 20-day average
+    exclude_banned: true        # skip stocks in the F&O ban period
+    skip_results_days: 0        # e.g. 3 = no signal within 3 trading days of results; 0 = off
+    nifty_dma: 0                # e.g. 200 = longs only above, shorts only below; 0 = off
+    # Time split. The final test (after validation_end) stays locked: no code reads it.
+    start: 2017-01-01
+    tune_end: 2022-12-31
+    validation_end: 2024-12-31
+    holding:                    # each is tested and reported on its own
+      short: {name: "Short swing", max_days: 5, target_r: 2.0}
+      swing: {name: "Swing", max_days: 10, target_r: 2.0}
+      positional_ema: {name: "Positional, 20 EMA trail", max_days: 30, trail: ema20}
+      positional_atr: {name: "Positional, 3x ATR trail", max_days: 30, trail: atr}
 
 schedule:
   eod_time: "16:30"
@@ -99,3 +120,11 @@ strategies:
     atr_mult: 3.0               # but never further than this many ATRs from the entry
     target1_r: 2.0
     target2_r: 3.0
+  squeeze_oi:                   # 20. Squeeze + open interest (futures, long and short)
+    bb_period: 20
+    bb_k: 2.0
+    squeeze_lookback: 126       # band width compared with this many days
+    squeeze_pct: 10             # "squeezed" = in the lowest 10% of them...
+    squeeze_recent_days: 5      # ...on at least one of the 5 sessions before the signal
+    min_volume_x: 2.0           # volume vs its prior 20-day average
+    min_oi_chg_pct: 3.0         # futures open interest up at least this much on the day

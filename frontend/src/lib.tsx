@@ -1,5 +1,5 @@
 import { createContext, useContext, useEffect, useState, useSyncExternalStore, type ReactNode } from "react";
-import { STATIC, dataVersion, get, send, type Sizing } from "./api";
+import { STATIC, dataVersion, get, send, type Signal, type Sizing } from "./api";
 
 // ------------------------------------------------------------------ formatting
 export const inr = (v: number | null | undefined, d = 2) =>
@@ -80,6 +80,18 @@ export function sizeFor(entry: number, stop: number, s: UserSettings, t1?: numbe
   return {
     qty, capital_required: qty * entry, risk_amount: qty * rps, risk_pct: (qty * rps * 100) / s.capital,
     rr_target1: rr(t1), rr_target2: rr(t2), capped: qtyCap < qtyRisk,
+  };
+}
+
+/** Size for any signal: whole lots for futures (0 = one lot is over the risk limit). */
+export function sizeSignal(s: Signal, u: UserSettings): Sizing & { lots: number | null } {
+  if (s.market !== "futures") return { ...sizeFor(s.entry_trigger, s.stop, u, s.target1, s.target2), lots: null };
+  const rps = Math.abs(s.entry_trigger - s.stop), lot = s.lot ?? 0;
+  const lots = rps > 0 && lot > 0 ? Math.floor((u.capital * u.risk_pct) / 100 / (rps * lot)) : 0;
+  const qty = lots * lot, rr = (t: number | null) => (t == null || !(rps > 0) ? null : Math.round((Math.abs(t - s.entry_trigger) / rps) * 100) / 100);
+  return {
+    lots, qty, capital_required: qty * s.entry_trigger, risk_amount: qty * rps, risk_pct: (qty * rps * 100) / u.capital,
+    rr_target1: rr(s.target1), rr_target2: rr(s.target2), capped: false,
   };
 }
 

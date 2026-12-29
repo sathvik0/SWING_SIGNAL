@@ -1,6 +1,6 @@
 # Swing Scanner & Backtester (NSE India)
 
-Scans the Nifty 500 every trading day for swing setups across 19 strategies, gives exact
+Scans the Nifty 500 every trading day for swing setups across 20 strategies, gives exact
 entry / stop / target levels and position sizes, backtests every strategy on ~10 years of
 data, shows how often similar past signals worked, and ranks the day's best candidates.
 
@@ -42,7 +42,7 @@ status, when it was last refreshed, how recent its prices are, and a **Refresh**
 | **Today** | Is the market good for buying, up to 5 swing ideas, up to 3 day-trading ideas. Start here. |
 | **Swing** | The 10 best ideas, then every signal with filters. |
 | **Day trading** | The best right now, then all 11 setups by type (breakout, trend/VWAP, reversal). |
-| **Strategies** | All 19 swing strategies and 11 day-trading setups with their test results. |
+| **Strategies** | All 20 swing strategies and 11 day-trading setups with their test results. |
 | **More** | Settings (capital and risk), market details, data coverage, the ML model, the backtest lab. |
 
 Every idea is a card: buy or sell short, Entry, SL, Target, quantity, and what to do in one
@@ -197,6 +197,7 @@ and re-run weekly (or `python -m backend.backtest.report --force`).
 |   |   |   | 17 | `claude_strategy` | mean reversion |
 |   |   |   | 18 | `supertrend` | trend |
 |   |   |   | 19 | `liquidity_sweep` | trend |
+|   |   |   | 20 | `squeeze_oi` | futures, long and short |
 
 **17. Claude_Strategy** (leader pullback) was designed from the backtests of 1–16: buy a
 sharp 2–3 day dip only in stocks already ≥ 15% above their 200 DMA, volatile (ATR ≥ 3%)
@@ -258,8 +259,7 @@ day `scan()` fires on.
 ## F&O and delivery data
 
 Futures prices and open interest, delivery %, the F&O ban list, corporate actions and board
-meetings come from NSE's own daily files. This is the data for the F&O strategies; so far it
-is only collected and checked, no signal uses it yet.
+meetings come from NSE's own daily files. The futures strategies below use it.
 
 ```bash
 python -m backend.data.fno_cli update                  # everything missing, newest day first
@@ -337,6 +337,38 @@ schedules in public repos after 60 days without commits; re-enable them on the A
 Build the static site locally: `python -m backend.pipeline && scripts/build_static_site.sh`
 (output in `site/`).
 
+## Futures strategies (long and short)
+
+**20. Squeeze + open interest** looks for F&O stocks leaving a quiet spell: Bollinger band
+width in the lowest 10% of 126 days within the 5 sessions before, then a close outside the
+band on 2x volume with futures open interest up 3%. Above the upper band is a buy, below the
+lower band a short. Strategy 6 (Bollinger squeeze) is unchanged, for comparison.
+
+```bash
+python -m backend.data.fno_cli update          # the data, once
+python -m backend.backtest.fno_report          # test every futures strategy, about 40 s
+python -m backend.pipeline                     # daily run: signals, reports, website data
+```
+
+Signals are on **Swing → Futures**, results on **Strategies → 20**.
+
+- **Test set-up.** Real futures prices, the stocks that were in F&O on each day, entry at the
+  next open, stop 1.5x ATR(14), four exits: 5 days, 10 days (both with a 2R target), and 30
+  days trailing the 20 EMA or 3x ATR. If stop and target fall on one bar, the stop counts; a
+  gap past the stop fills at the open. Contracts roll 2 sessions before expiry.
+- **Costs.** `backend/backtest/charges.yaml` holds dated STT, stamp duty, exchange, SEBI and
+  GST rates. Slippage is 0.05% per order. Brokerage of ₹20 per order is an assumption.
+- **Account.** `fno.futures` in `config.yaml`: ₹50 lakh for these tests only, 1% risk, 10 open
+  trades, 3x exposure. If one lot risks more than 1%, the trade is skipped and counted.
+- **Periods.** 2017–2022 for tuning, 2023–2024 for validation. **2025 onwards is locked** for
+  one final test: the report refuses to load it. Every setting tried is recorded in
+  `data/fno_backtest/settings_log.json`.
+- **Result so far: no edge.** With the 10-day exit it made +0.075R per trade in 2017–2022 and
+  lost 0.105R in 2023–2024. Every exit lost money in 2023–2024.
+- The reports in `data/fno_backtest/` are committed, because GitHub may not have the full
+  history. After changing a rule, a charge or a setting, run the report again and commit it;
+  a test fails if they don't match.
+
 ## Project layout
 
 ```
@@ -345,7 +377,8 @@ backend/
                NSE daily files (nse_archive, fno_store, fno_updater), coverage
   indicators/  EMA, SMA, RSI, ATR, MACD, Bollinger, IBS, Supertrend, volume, RS (TradingView conventions)
   strategies/  one file per strategy + framework, filters, runner
-  backtest/    engine (fills/exits), metrics, portfolio, reports, walk-forward, Monte Carlo
+  backtest/    engine (fills/exits), metrics, portfolio, reports, walk-forward, Monte Carlo;
+               futures (lots, rollover, charges.yaml) and fno_report for the futures strategies
   stats/       historical hit rate
   ml/          phase 2 probability model (LightGBM + isotonic, walk-forward)
   llm/         optional AI commentary (Claude API)

@@ -24,7 +24,8 @@ def test_load_strategies_overrides_and_disable():
     assert "darvas_box" not in {x.key for x in load_strategies({"darvas_box": {"enabled": False}})}
 
 
-@pytest.mark.parametrize("key", list(strategy_classes()))
+# The futures strategies need open interest: see test_squeeze_oi.py for the same check
+@pytest.mark.parametrize("key", [k for k, c in strategy_classes().items() if c.market == "cash"])
 def test_no_lookahead_and_sane_levels(key):
     """Signals on day t are identical whatever happens after t, and levels are sane."""
     strat = strategy_classes()[key]()
