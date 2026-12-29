@@ -38,6 +38,7 @@ class SimConfig:
     with_stops: bool = True  # False: ignore the (disaster) stop; used for mean reversion
     start: pd.Timestamp | None = None  # first allowed signal date
     end: pd.Timestamp | None = None  # last allowed signal date
+    overlap: bool = False  # True: every signal on its own (confirm.py picks among them later)
 
 
 @dataclass
@@ -221,10 +222,13 @@ def run_symbol(
         if res is None:
             continue
         j_exit, t = res
-        busy_until = j_exit
+        if not cfg.overlap:
+            busy_until = j_exit
         if an is not None and ((an > d.to_datetime64())
                                & (an <= idx[j_exit].to_datetime64())).any():
-            continue  # trade spans a corporate-action jump: price path unreliable
+            if not cfg.overlap:
+                continue  # trade spans a corporate-action jump: price path unreliable
+            t["exit_reason"] = "jump"  # kept for its dates only
         trades.append(Trade(
             symbol=sym, strategy=strat.key, signal_date=d.date().isoformat(),
             entry_date=idx[t["entry_idx"]].date().isoformat(),

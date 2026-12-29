@@ -3,6 +3,7 @@ import { Link, useParams } from "react-router-dom";
 import type { Intraday, StockDetail as SD } from "../api";
 import CandleChart, { type Level } from "../components/CandleChart";
 import { IdeaCard } from "../components/Ideas";
+import { OiLine } from "../components/Confirm";
 import { FuturesDetail, SideTag } from "../components/Futures";
 import Levels from "../components/Levels";
 import Stat from "../components/Stat";
@@ -72,7 +73,7 @@ export default function StockDetail() {
           {ordered.map((s) => (
             <div key={s.strategy} className="card space-y-2">
               <div className="flex flex-wrap justify-between gap-2"><b>{s.number}. {s.strategy_name}</b>{s.market === "futures" ? <SideTag s={s} /> : <span className="muted text-xs">{CATEGORY_LABEL[s.category]}</span>}</div>
-              {s.market === "futures" ? <><div className="text-sm">Signal from {day(s.date)}: entry about {num(s.entry_trigger)}, stop {num(s.stop)}, target {num(s.target1)}.</div><FuturesDetail s={s} /></> : <><p className="text-sm">{s.rationale}</p>
+              {s.market === "futures" ? <><div className="text-sm">Signal from {day(s.date)}: entry about {num(s.entry_trigger)}, stop {num(s.stop)}, target {num(s.target1)}.</div><FuturesDetail s={s} /></> : <><OiLine s={s} /><p className="text-sm">{s.rationale}</p>
               <Levels s={s} />
               <div className="muted text-xs">Hit rate: {s.hit_rate.hidden ? s.hit_rate.reason : `${s.hit_rate.rate}% ${s.hit_rate.outcome} (n=${s.hit_rate.sample})`}
                 {s.backtest && ` · strategy expectancy ${signed(s.backtest.expectancy_r)}R, PF ${num(s.backtest.profit_factor)}`}</div></>}

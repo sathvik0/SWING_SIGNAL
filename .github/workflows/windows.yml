@@ -37,6 +37,15 @@ jobs:
           out.write_text(s, encoding="utf-8")
           with open(os.environ["GITHUB_ENV"], "a") as f:
               f.write(f"SWING_CONFIG={out}\n")
+      - name: Download the ready-made pages, as a PC without Node.js does
+        shell: python
+        run: |
+          import sys
+          sys.path.insert(0, "scripts")
+          import local_app
+          print(local_app.UI_ZIP)
+          assert local_app.download_ui()
+          print(sorted(p.name for p in local_app.DIST.rglob("*") if p.is_file()))
       - name: First run
         shell: cmd
         run: refresh.bat --once --no-browser < NUL

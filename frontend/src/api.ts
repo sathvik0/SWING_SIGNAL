@@ -13,6 +13,7 @@ const STATIC_FILES: Record<string, string> = {
   intraday: "intraday.json",
   coverage: "coverage.json",
   fno: "fno.json",
+  confirm: "confirm.json",
 };
 
 function url(path: string): string {
@@ -101,6 +102,7 @@ export type Signal = {
   entry_type: "stop" | "open" | "close"; features: Record<string, unknown>;
   name: string | null; sector: string | null; close: number; sizing: Sizing | null;
   direction?: "long" | "short"; market?: "cash" | "futures"; lot?: number | null; holding?: Holding[]; oi_tag?: OiTag | null;
+  oi_known?: boolean | null; oi_chg_pct?: number | null; deliv_x?: number | null;
   backtest: BtSummary | null; hit_rate: HitRate; ml_prob?: number | null;
 };
 
@@ -142,6 +144,18 @@ export type SqueezeRow = FnoRow & { width_rank_pct: number | null; tight_days: n
   to_upper_pct: number | null; to_lower_pct: number | null };
 export type FnoFile = { date: string; stocks: FnoRow[]; squeeze: SqueezeRow[];
   tags: { price_pct: number; oi_pct: number } };
+export type FilterVerdict = "helped" | "hurt" | "unclear" | "few";
+type Tested = { trades: number; enough: boolean; expectancy_r?: number | null; win_rate?: number | null; ci?: [number, number] | null };
+type ByPeriod<T> = { tuning: T; validation: T; both: T };
+export type ConfirmStrategy = {
+  number: number; name: string; category: string; outdated: boolean; base: ByPeriod<Tested>;
+  filters: Record<string, ByPeriod<Tested> & { verdict: FilterVerdict; kept_pct: number | null;
+    diff: ByPeriod<number | null> & { ci: [number, number] | null } }>;
+  tags: Record<OiTag, ByPeriod<{ trades: number; expectancy_r: number | null }>>;
+};
+export type ConfirmFile = { start: string; tune_end: string; validation_end: string; comparisons: number;
+  judged: number; chance: number; strategies: Record<string, ConfirmStrategy>;
+  filters: { key: string; name: string; rule: string; verdicts: Record<FilterVerdict, number> }[] };
 export type HoldTest = { tuning_r: number | null; validation_r: number | null; trades: number; enough: boolean };
 
 // ------------------------------------------------------------------ futures test reports
