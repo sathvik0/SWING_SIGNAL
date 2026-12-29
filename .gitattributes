@@ -1,0 +1,2 @@
+# Windows needs CRLF in batch files; keep the bytes exactly as committed
+*.bat -text

@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { Link } from "react-router-dom";
-import type { BtSummary, Signal } from "../api";
+import type { BtSummary, HoldTest, OiTag, Signal } from "../api";
 import { sessionPhase } from "../status";
 import { VERDICT, day, inr, num, pct, per1000, sizeSignal, tone, useSettings } from "../lib";
 import { Cell } from "./Ideas";
@@ -14,6 +14,15 @@ export function SideTag({ s }: { s: Pick<Signal, "direction" | "market" | "date"
     </span>
   );
 }
+
+export const OI_TAG: Record<OiTag, { label: string; cls: string; plain: string }> = {
+  long_buildup: { label: "Long buildup", cls: "tag-green", plain: "Price up and OI up: new positions were opened while the price rose." },
+  short_buildup: { label: "Short buildup", cls: "tag-rose", plain: "Price down and OI up: new positions were opened while the price fell." },
+  short_covering: { label: "Short covering", cls: "tag-sky", plain: "Price up and OI down: positions were closed while the price rose." },
+  long_unwinding: { label: "Long unwinding", cls: "tag-amber", plain: "Price down and OI down: positions were closed while the price fell." },
+  neutral: { label: "Neutral", cls: "tag-grey", plain: "The price or OI hardly moved." },
+};
+export const OiTagChip = ({ tag }: { tag?: OiTag | null }) => (tag ? <span className={OI_TAG[tag].cls} title={OI_TAG[tag].plain}>{OI_TAG[tag].label}</span> : null);
 
 /** Judged on the years that were not used to pick anything, then on the whole range. */
 export function futVerdict(b: BtSummary | null | undefined) {
@@ -53,27 +62,31 @@ export function FuturesDetail({ s }: { s: Signal }) {
   );
 }
 
-export function FuturesCard({ s }: { s: Signal }) {
+/** `hold`: the holding period whose target and test results are shown. */
+export function FuturesCard({ s, hold = "swing", test, also = [] }: { s: Signal; hold?: string; test?: HoldTest; also?: string[] }) {
   const [open, setOpen] = useState(false);
   const { settings } = useSettings();
-  const z = sizeSignal(s, settings), v = futVerdict(s.backtest), f = s.features;
+  const z = sizeSignal(s, settings), f = s.features, plan = s.holding?.find((h) => h.key === hold);
+  const v = !test || hold === "swing" ? futVerdict(s.backtest) : !test.enough ? VERDICT.few : (test.validation_r ?? 0) <= 0 ? VERDICT.losing : VERDICT.mixed;
   const phase = sessionPhase(s.date);
   return (
-    <div className="card !p-3">
+    <div className={`card !p-3 ${also.length ? "!border-indigo-400" : ""}`}>
       <div className="flex flex-wrap items-center gap-2">
-        <Link to={`/stock/${s.ticker}`} className="font-semibold hover:underline">{s.ticker}</Link><SideTag s={s} />
+        <Link to={`/stock/${s.ticker}`} className="font-semibold hover:underline">{s.ticker}</Link><SideTag s={s} /><OiTagChip tag={s.oi_tag} />
         <span className="flex-1" /><span className={v.cls}>{v.label}</span>
       </div>
       <p className="mt-1 text-sm">{phase === "ahead" ? `Planned for the next session's open, near ${inr(s.entry_trigger)}.`
         : `The planned entry was the open after ${day(s.date)}. That has passed, so don't use these levels.`}</p>
       <div className="mt-2 grid grid-cols-4 gap-2 text-sm">
         <Cell label="Entry (about)">{num(s.entry_trigger, 1)}</Cell><Cell label="SL" cls="neg">{num(s.stop, 1)}</Cell>
-        <Cell label="Target" cls="pos">{num(s.target1, 1)}</Cell><Cell label="Lots">{z.lots ? z.lots : "Too big"}</Cell>
+        <Cell label="Target" cls={plan?.target === null ? "" : "pos"}>{plan?.target === null ? "Trailing" : num(plan?.target ?? s.target1, 1)}</Cell><Cell label="Lots">{z.lots ? z.lots : "Too big"}</Cell>
       </div>
       <div className="mt-2 grid grid-cols-4 gap-2 text-sm">
         <Cell label="Day's move" cls="">{s.direction === "short" ? "Down" : "Up"}</Cell><Cell label="Open interest" cls={tone(f.oi_chg_pct as number)}>{pct(f.oi_chg_pct as number, 1, true)}</Cell>
         <Cell label="Volume">{n1(f.vol_x) ?? "–"}x</Cell><Cell label="Delivery">{n1(f.deliv_x) ? `${n1(f.deliv_x)}x` : "–"}</Cell>
       </div>
+      {plan && <p className="muted mt-2 text-xs">{plan.trail ? `${plan.trail}. ` : ""}Out by trading day {plan.max_days}.{test && test.trades > 0 && <> In testing: {per1000(test.tuning_r)}, then {per1000(test.validation_r)} in the check years.</>}</p>}
+      {also.length > 0 && <p className="mt-1 text-xs"><b>Also picked by {also.join(", ")}.</b> These rules overlap, so this is not independent proof.</p>}
       <div className="mt-2 flex items-start justify-between gap-2 text-xs">
         <span className="muted">{s.strategy_name} · {s.sector ?? "sector not known"}</span>
         <button className="shrink-0 underline" aria-expanded={open} onClick={() => setOpen(!open)}>{open ? "Less" : "Details"}</button>

@@ -195,6 +195,11 @@ def _work(strat: Strategy) -> tuple[dict, pd.DataFrame]:
     return strategy_report(_DATA, strat, _CFG)
 
 
+def _init(data: BacktestData, cfg: AppConfig) -> None:
+    global _DATA, _CFG
+    _DATA, _CFG = data, cfg
+
+
 def run_all(
     cfg: AppConfig, data: BacktestData, strategies: list[Strategy], force: bool = False,
     workers: int = 4,
@@ -213,7 +218,11 @@ def run_all(
         _DATA, _CFG = data, cfg
         keys = {s.key: k for s, k in todo}
         if workers > 1 and len(todo) > 1:
-            with mp.get_context("fork").Pool(min(workers, len(todo))) as pool:
+            # Windows has no fork: there each worker gets its own copy of the data
+            fork = "fork" in mp.get_all_start_methods()
+            with mp.get_context("fork" if fork else "spawn").Pool(
+                    min(workers, len(todo)), None if fork else _init,
+                    () if fork else (data, cfg)) as pool:
                 results = pool.map(_work, [s for s, _ in todo], chunksize=1)
         else:
             results = [_work(s) for s, _ in todo]

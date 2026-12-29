@@ -43,6 +43,9 @@ fno:                            # futures OI, delivery %, ban list, corporate ac
   vix_symbol: "^INDIAVIX"
   backtest_capital: 5000000     # ₹, futures backtests only (one lot rarely fits 1% of ₹10 lakh);
                                 # everything else keeps using sizing.capital
+  tags:                         # long buildup, short covering...: smaller moves are "neutral"
+    price_pct: 0.5
+    oi_pct: 1.0
   futures:                      # futures strategies (20 onwards): filters, sizing, testing
     risk_pct: 1.0               # % of backtest_capital per trade; skipped if one lot risks more
     max_open_positions: 10
@@ -128,3 +131,20 @@ strategies:
     squeeze_recent_days: 5      # ...on at least one of the 5 sessions before the signal
     min_volume_x: 2.0           # volume vs its prior 20-day average
     min_oi_chg_pct: 3.0         # futures open interest up at least this much on the day
+  oi_breakout:                  # 21. Open interest breakout (futures, long and short)
+    range_days: 20              # close beyond the high / low of this many days before
+    min_price_chg_pct: 0.5      # the day's move; smaller ones count as neutral
+    min_oi_chg_pct: 1.0
+  delivery_spike:               # 22. Delivery spike (futures, long only)
+    min_deliv_x: 2.0            # delivery % vs its prior 20-day average
+    min_volume_x: 1.0           # volume above this multiple of its average
+    close_top_pct: 25           # close in the top 25% of the day's range
+  squeeze_delivery:             # 23. Buys of 20 with a delivery spike; same rules, own copy
+    bb_period: 20
+    bb_k: 2.0
+    squeeze_lookback: 126
+    squeeze_pct: 10
+    squeeze_recent_days: 5
+    min_volume_x: 2.0
+    min_oi_chg_pct: 3.0
+    min_deliv_x: 2.0

@@ -1,7 +1,8 @@
 import { Fragment, useMemo, useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 import type { Pick, Signal, SignalsFile, StrategyCard } from "../api";
-import { FuturesCard, FuturesDetail, SideTag, futVerdict } from "../components/Futures";
+import { FuturesDetail, SideTag } from "../components/Futures";
+import FuturesView, { type FuturesTab } from "../components/FuturesView";
 import { Cell, SwingCard } from "../components/Ideas";
 import Levels from "../components/Levels";
 import { CATEGORY_LABEL, ENTRY_LABEL, Loading, day, inr, num, signed, sizeSignal, useData, useSettings, useSort } from "../lib";
@@ -19,7 +20,10 @@ export default function Signals() {
   const [minHit, setMinHit] = useState(0);
   const [open, setOpen] = useState<string | null>(null);
   const { data: picks } = useData<{ picks: Pick[] }>("picks");
-  const [view, setView] = useState<"best" | "futures" | "all">(strategy ? "all" : "best");
+  const tab = params.get("futures") as FuturesTab | null;
+  const [other, setOther] = useState<"best" | "all">("best");
+  const view = tab ? "futures" : strategy ? "all" : other;
+  const setView = (v: "best" | "all") => { setOther(v); setParams({}); };
   const [limit, setLimit] = useState(25);
 
   const rows = useMemo(() => (data?.signals ?? []).filter((s) =>
@@ -32,6 +36,10 @@ export default function Signals() {
   if (!data) return <Loading error={error} />;
   const counts: Record<string, number> = {};
   const fut = data.signals.filter((s) => s.market === "futures");
+  const picksOf: Record<string, number> = {};
+  const same = (s: Signal) => `${s.ticker} ${s.direction ?? "long"} ${s.date}`;
+  data.signals.forEach((s) => (picksOf[same(s)] = (picksOf[same(s)] ?? 0) + 1));
+  const Multi = ({ s }: { s: Signal }) => picksOf[same(s)] > 1 ? <span className="tag-sky ml-1 whitespace-nowrap">{picksOf[same(s)]} strategies</span> : null;
   data.signals.forEach((s) => (counts[s.strategy] = (counts[s.strategy] ?? 0) + 1));
 
   return (
@@ -43,12 +51,12 @@ export default function Signals() {
       </div>
       <div className="flex gap-1">
         <button className={`chip ${view === "best" ? "chip-on" : ""}`} onClick={() => setView("best")}>Best {picks?.picks.length ?? 10}</button>
-        <button className={`chip ${view === "futures" ? "chip-on" : ""}`} onClick={() => setView("futures")}>Futures ({fut.length})</button>
+        <button className={`chip ${view === "futures" ? "chip-on" : ""}`} onClick={() => setParams({ futures: "signals" })}>Futures ({fut.length})</button>
         <button className={`chip ${view === "all" ? "chip-on" : ""}`} onClick={() => setView("all")}>All {data.signals.length} signals</button>
       </div>
-      {view === "futures" ? <Futures signals={fut} date={data.fno?.date ?? null} list={st?.strategies.filter((x) => x.market === "futures") ?? []} /> : view === "best" ? (!picks ? <Loading /> : <div className="grid items-start gap-2 lg:grid-cols-2">{picks.picks.map((x) => <SwingCard key={x.symbol} p={x} />)}</div>) : <>
+      {view === "futures" ? <FuturesView file={data} list={st?.strategies.filter((x) => x.market === "futures") ?? []} tab={tab ?? "signals"} setTab={(t) => setParams({ futures: t })} /> : view === "best" ? (!picks ? <Loading /> : <div className="grid items-start gap-2 lg:grid-cols-2">{picks.picks.map((x) => <SwingCard key={x.symbol} p={x} />)}</div>) : <>
       <div className="-mx-3 flex gap-1 overflow-x-auto px-3 pb-1 sm:flex-wrap">
-        <button className={`chip ${!strategy ? "chip-on" : ""}`} onClick={() => setParams({})}>All ({data.signals.length})</button>
+        <button className={`chip ${!strategy ? "chip-on" : ""}`} onClick={() => setView("all")}>All ({data.signals.length})</button>
         {st?.strategies.map((x) => (
           <button key={x.key} className={`chip ${strategy === x.key ? "chip-on" : ""}`} disabled={!counts[x.key]}
             onClick={() => setParams({ strategy: x.key })}>{x.number}. {x.name} ({counts[x.key] ?? 0})</button>
@@ -75,7 +83,7 @@ export default function Signals() {
           const id = s.ticker + s.strategy, z = sizeSignal(s, settings);
           return (
             <div key={id} className="card !p-3">
-              <div className="flex items-baseline gap-2"><Link to={`/stock/${s.ticker}`} className="font-semibold hover:underline">{s.ticker}</Link>{s.market === "futures" && <SideTag s={s} />}<span className="muted truncate text-xs">{s.strategy_name}</span></div>
+              <div className="flex items-baseline gap-2"><Link to={`/stock/${s.ticker}`} className="font-semibold hover:underline">{s.ticker}</Link>{s.market === "futures" && <SideTag s={s} />}<Multi s={s} /><span className="muted truncate text-xs">{s.strategy_name}</span></div>
               <div className="mt-1 grid grid-cols-4 gap-2 text-sm"><Cell label="Entry">{num(s.entry_trigger, 1)}</Cell><Cell label="SL" cls="neg">{num(s.stop, 1)}</Cell><Cell label="Target 1" cls="pos">{num(s.target1, 1)}</Cell><Cell label={z.lots == null ? "Quantity" : "Lots"}>{z.lots == null ? z.qty : z.lots || "Too big"}</Cell></div>
               <button className="mt-1 text-xs underline" aria-expanded={open === id} onClick={() => setOpen(open === id ? null : id)}>{open === id ? "Less" : "Details"}</button>
               {open === id && <div className="mt-2 space-y-2 text-sm">{s.market === "futures" ? <FuturesDetail s={s} /> : <><p>{s.rationale}</p><Levels s={s} /></>}</div>}
@@ -104,7 +112,7 @@ export default function Signals() {
               return (
                 <Fragment key={id}>
                   <tr className="cursor-pointer hover:bg-slate-50 dark:hover:bg-slate-800/50" onClick={() => setOpen(open === id ? null : id)}>
-                    <td><Link to={`/stock/${s.ticker}`} onClick={(e) => e.stopPropagation()} className="font-medium hover:underline">{s.ticker}</Link></td>
+                    <td><Link to={`/stock/${s.ticker}`} onClick={(e) => e.stopPropagation()} className="font-medium hover:underline">{s.ticker}</Link><Multi s={s} /></td>
                     <td><span className="muted">{s.number}.</span> {s.strategy_name} {s.market === "futures" ? <SideTag s={s} /> : <span className="muted text-xs">{CATEGORY_LABEL[s.category]}</span>}</td>
                     <td className="num">{num(s.close)}</td>
                     <td className="num">{num(s.entry_trigger)} <span className="muted text-[10px]">{ENTRY_LABEL[s.entry_type]}</span></td>
@@ -134,18 +142,6 @@ export default function Signals() {
       </div>
       {sorted.length > limit && <button className="btn-ghost" onClick={() => setLimit(limit + 50)}>Show more ({sorted.length - limit} left)</button>}
       <p className="muted text-xs">* quantity capped at {settings.max_position_pct}% of capital. Mean-reversion T1 is today's estimate of the rule-based exit level; the stop is the 3× ATR disaster stop.</p></>}
-    </div>
-  );
-}
-
-function Futures({ signals, date, list }: { signals: Signal[]; date: string | null; list: StrategyCard[] }) {
-  const good = list.filter((x) => futVerdict(x.backtest).label.startsWith("Best"));
-  return (
-    <div className="space-y-2">
-      <p className="text-sm">{date ? <>From NSE's futures files of <b>{day(date)}</b>. They come out in the evening, so tomorrow's list is ready after midnight.</> : "No futures files are loaded yet."}</p>
-      <p className="text-sm">For paper trading only. Futures can lose more than you put in, and {good.length ? `only ${good.map((x) => x.name).join(", ")} has held up in testing so far` : "none of these strategies has held up in testing so far"}. See <Link className="underline" to="/strategies">Strategies</Link> for the results.</p>
-      {signals.length ? <div className="grid items-start gap-2 lg:grid-cols-2">{signals.map((s) => <FuturesCard key={s.ticker + s.strategy} s={s} />)}</div>
-        : date && <div className="card !p-3 text-sm">No futures signal that day. That is common: the rules are strict and many days have none.</div>}
     </div>
   );
 }

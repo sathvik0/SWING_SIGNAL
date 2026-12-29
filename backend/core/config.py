@@ -88,6 +88,13 @@ class FuturesConfig(BaseModel):
     })
 
 
+class TagConfig(BaseModel):
+    """Price and OI moves smaller than these are tagged neutral."""
+
+    price_pct: float = 0.5
+    oi_pct: float = 1.0
+
+
 class FnoConfig(BaseModel):
     """F&O, delivery and corporate-action files from NSE's archive."""
 
@@ -98,6 +105,7 @@ class FnoConfig(BaseModel):
     min_members: int = 50  # fewer stocks than this in a file means it is broken
     vix_symbol: str = "^INDIAVIX"
     backtest_capital: float = 5_000_000  # ₹, futures backtests only
+    tags: TagConfig = Field(default_factory=TagConfig)
     futures: FuturesConfig = Field(default_factory=FuturesConfig)
 
 

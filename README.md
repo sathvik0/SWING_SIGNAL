@@ -1,6 +1,6 @@
 # Swing Scanner & Backtester (NSE India)
 
-Scans the Nifty 500 every trading day for swing setups across 20 strategies, gives exact
+Scans the Nifty 500 every trading day for swing setups across 23 strategies, gives exact
 entry / stop / target levels and position sizes, backtests every strategy on ~10 years of
 data, shows how often similar past signals worked, and ranks the day's best candidates.
 
@@ -10,7 +10,28 @@ future results.**
 - Website (read-only daily snapshot): https://sathvik0.github.io/swing_signal/
 - Design and decisions: [docs/PLAN.md](docs/PLAN.md)
 
-## Quick start (full app)
+## On a Windows PC: refresh.bat
+
+1. Install Python 3.11 or newer from https://www.python.org/downloads/ and tick
+   **Add python.exe to PATH**.
+2. On GitHub choose **Code → Download ZIP** and unzip it (or `git clone` the repository).
+3. Double-click **`refresh.bat`**.
+
+It installs what it needs, updates prices and futures data, runs the scan and opens the site
+at http://localhost:8000. The first run downloads 10 years of prices and tests every strategy,
+which can take 30 minutes or more; after that a refresh takes a few minutes (longer about once
+a week, when the strategies are tested again). While the window is open, day trading updates
+every 5 minutes in market hours and the Refresh buttons on the page need no GitHub token.
+Close the window to stop.
+
+- `refresh.bat --history` also loads the full 10-year futures history (over an hour, once).
+  It is only needed to re-run the futures backtests; their results come with the download.
+- To get a newer version, download the ZIP again and unzip it over the old folder. Your data
+  is kept in `data\`.
+- This updates your PC only, not the website. On Mac or Linux:
+  `pip install -e ".[ml,llm]" && python scripts/local_app.py`.
+
+## Quick start with Docker (full app)
 
 ```bash
 docker compose up --build        # then open http://localhost:8000
@@ -42,7 +63,7 @@ status, when it was last refreshed, how recent its prices are, and a **Refresh**
 | **Today** | Is the market good for buying, up to 5 swing ideas, up to 3 day-trading ideas. Start here. |
 | **Swing** | The 10 best ideas, then every signal with filters. |
 | **Day trading** | The best right now, then all 11 setups by type (breakout, trend/VWAP, reversal). |
-| **Strategies** | All 20 swing strategies and 11 day-trading setups with their test results. |
+| **Strategies** | All 23 swing strategies and 11 day-trading setups with their test results. |
 | **More** | Settings (capital and risk), market details, data coverage, the ML model, the backtest lab. |
 
 Every idea is a card: buy or sell short, Entry, SL, Target, quantity, and what to do in one
@@ -198,6 +219,9 @@ and re-run weekly (or `python -m backend.backtest.report --force`).
 |   |   |   | 18 | `supertrend` | trend |
 |   |   |   | 19 | `liquidity_sweep` | trend |
 |   |   |   | 20 | `squeeze_oi` | futures, long and short |
+|   |   |   | 21 | `oi_breakout` | futures, long and short |
+|   |   |   | 22 | `delivery_spike` | futures, long only |
+|   |   |   | 23 | `squeeze_delivery` | futures, long only |
 
 **17. Claude_Strategy** (leader pullback) was designed from the backtests of 1–16: buy a
 sharp 2–3 day dip only in stocks already ≥ 15% above their 200 DMA, volatile (ATR ≥ 3%)
@@ -344,13 +368,28 @@ width in the lowest 10% of 126 days within the 5 sessions before, then a close o
 band on 2x volume with futures open interest up 3%. Above the upper band is a buy, below the
 lower band a short. Strategy 6 (Bollinger squeeze) is unchanged, for comparison.
 
+**21. Open interest breakout** takes a close beyond the high or low of the 20 days before, on a
+day the price moved at least 0.5% and open interest rose at least 1%.
+
+**22. Delivery spike** (buys only) needs delivery % at least 2x its 20-day average, volume above
+average and a close in the top 25% of the day's range.
+
+**23. Squeeze + delivery** (buys only) is strategy 20's buy with delivery % at least 2x normal.
+
+**Swing → Futures** also has two lists that are not signals:
+
+- **Squeeze watchlist:** stocks that are quiet enough for strategy 20 but have not triggered.
+- **OI buildup:** every F&O stock with its tag for the day. Long buildup is price up and OI up,
+  short buildup price down and OI up, short covering price up and OI down, long unwinding both
+  down. A price move under 0.5% or an OI change under 1% is neutral (`fno.tags`).
+
 ```bash
 python -m backend.data.fno_cli update          # the data, once
-python -m backend.backtest.fno_report          # test every futures strategy, about 40 s
+python -m backend.backtest.fno_report          # test every futures strategy, about 70 s
 python -m backend.pipeline                     # daily run: signals, reports, website data
 ```
 
-Signals are on **Swing → Futures**, results on **Strategies → 20**.
+Signals are on **Swing → Futures**, results on **Strategies** (20 to 23).
 
 - **Test set-up.** Real futures prices, the stocks that were in F&O on each day, entry at the
   next open, stop 1.5x ATR(14), four exits: 5 days, 10 days (both with a 2R target), and 30
@@ -363,8 +402,15 @@ Signals are on **Swing → Futures**, results on **Strategies → 20**.
 - **Periods.** 2017–2022 for tuning, 2023–2024 for validation. **2025 onwards is locked** for
   one final test: the report refuses to load it. Every setting tried is recorded in
   `data/fno_backtest/settings_log.json`.
-- **Result so far: no edge.** With the 10-day exit it made +0.075R per trade in 2017–2022 and
-  lost 0.105R in 2023–2024. Every exit lost money in 2023–2024.
+- **Results so far: nothing proven.** Average per trade after costs, 10-day exit:
+
+  | | 2017–2022 | 2023–2024 |
+  |---|---|---|
+  | 20. Squeeze + open interest | +0.075R (917 trades) | −0.105R (373) |
+  | 21. Open interest breakout | −0.002R (8,565) | −0.032R (3,249) |
+  | 22. Delivery spike | +0.162R (134) | +0.342R (19, insufficient evidence) |
+  | 23. Squeeze + delivery | +0.234R (6, insufficient evidence) | no trades |
+
 - The reports in `data/fno_backtest/` are committed, because GitHub may not have the full
   history. After changing a rule, a charge or a setting, run the report again and commit it;
   a test fails if they don't match.
