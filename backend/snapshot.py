@@ -11,6 +11,7 @@ import pandas as pd
 from backend import indicators as ind
 from backend.core.config import AppConfig
 from backend.data.store import PriceStore
+from backend.strategies.s18_supertrend import SupertrendFlip
 
 
 def r(x, nd: int = 2):
@@ -27,7 +28,27 @@ def ts(d) -> str:
     return pd.Timestamp(d).strftime("%Y-%m-%d")
 
 
-def chart_payload(df: pd.DataFrame, bars: int = 300) -> dict[str, Any]:
+def supertrend_of(df: pd.DataFrame, cfg: AppConfig) -> pd.DataFrame:
+    """Daily Supertrend with the settings of strategy 18."""
+    p = {**SupertrendFlip.default_params, **(cfg.strategies.get(SupertrendFlip.key) or {})}
+    return ind.supertrend(df["high"], df["low"], df["close"], int(p["atr_period"]),
+                          float(p["multiplier"]))
+
+
+def supertrend_now(df: pd.DataFrame, cfg: AppConfig) -> dict[str, Any]:
+    """std: 1 = green (up), -1 = red (down). stl: the line. stn: trading days in this
+    colour, 1 = it turned on the latest day; None if it has never changed colour."""
+    st = supertrend_of(df, cfg)
+    d = st["direction"].to_numpy()
+    if not len(d) or d[-1] == 0:
+        return {"std": None, "stl": None, "stn": None}
+    turns = [i for i in range(1, len(d)) if d[i] != d[i - 1] and d[i - 1] != 0]
+    return {"std": int(d[-1]), "stl": r(st["line"].iloc[-1]),
+            "stn": len(d) - turns[-1] if turns else None}
+
+
+def chart_payload(df: pd.DataFrame, bars: int = 300,
+                  cfg: AppConfig | None = None) -> dict[str, Any]:
     """Daily bars as compact rows [date, open, high, low, close, volume] (last `bars`
     sessions). Moving averages are drawn by the browser from these candles; it is fed
     `warmup` extra sessions so the 200-day line starts at the first visible bar."""
@@ -36,7 +57,11 @@ def chart_payload(df: pd.DataFrame, bars: int = 300) -> dict[str, Any]:
     rows = [[ts(d), r(o), r(h), r(lo), r(c), int(v) if not pd.isna(v) else 0]
             for d, o, h, lo, c, v in zip(tail.index, tail["open"], tail["high"], tail["low"],
                                          tail["close"], tail["volume"], strict=True)]
-    return {"bars": rows, "visible": min(bars, len(rows))}
+    out = {"bars": rows, "visible": min(bars, len(rows))}
+    if cfg:  # Supertrend needs the whole history, so it is worked out here: [line, direction]
+        st = supertrend_of(df, cfg).iloc[-out["visible"]:]
+        out["st"] = [[r(v), int(d)] for v, d in zip(st["line"], st["direction"], strict=True)]
+    return out
 
 
 def regime(bench: pd.DataFrame) -> dict[str, Any]:
@@ -88,6 +113,7 @@ def stock_rows(
             "vr": r(x.vol_ratio50),
             "to": r(x.turnover20 / 1e7, 1),  # ₹ crore
             "hi52": r(ind.pct_from(df["close"], ind.rolling_high(df["high"], 252)).iloc[-1], 1),
+            **supertrend_now(df, cfg),
         })
     rk3 = ind.percentile_rank(pd.Series(rs3, dtype=float))
     rk6 = ind.percentile_rank(pd.Series(rs6, dtype=float))

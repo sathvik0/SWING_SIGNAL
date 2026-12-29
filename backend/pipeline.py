@@ -234,7 +234,7 @@ def run_daily(
         "ai_available": ai is not None,
         "ml": None if not ml_report else {"useful": ml_report["useful"],
                                           "skill_pct": ml_report.get("skill_pct")},
-        "nifty_chart": chart_payload(bench_df, 500),
+        "nifty_chart": chart_payload(bench_df, 500, cfg),
     })
     write_json(out / "strategies.json", {"strategies": strat_cards})
     write_json(out / "signals.json", {"date": as_of, "signals": signals,
@@ -283,7 +283,7 @@ def run_daily(
             continue
         past = sorted(trades_by_sym.get(sym, []), key=lambda z: z["signal_date"], reverse=True)
         write_json(stock_dir / f"{sym}.json", {
-            "symbol": sym, "row": rows_by.get(sym), "chart": chart_payload(df, 300),
+            "symbol": sym, "row": rows_by.get(sym), "chart": chart_payload(df, 300, cfg),
             "signals": sig_by_sym.get(sym, []), "past_trades": past[:60],
             "past_summary": _past_summary(past),
         })

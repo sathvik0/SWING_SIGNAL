@@ -287,7 +287,7 @@ def stock(symbol: str) -> Any:
     if df.empty:
         raise HTTPException(404, f"no data for {sym}")
     rows = {r["s"]: r for r in read_snapshot("stocks.json")["rows"]}
-    return {"symbol": sym, "row": rows.get(sym), "chart": chart_payload(df, 300),
+    return {"symbol": sym, "row": rows.get(sym), "chart": chart_payload(df, 300, get_config()),
             "signals": [], "past_trades": [], "past_summary": {"trades": 0}}
 
 

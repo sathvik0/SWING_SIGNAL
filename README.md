@@ -383,6 +383,13 @@ average and a close in the top 25% of the day's range.
   short buildup price down and OI up, short covering price up and OI down, long unwinding both
   down. A price move under 0.5% or an OI change under 1% is neutral (`fno.tags`).
 
+### Supertrend list
+
+**Swing → Supertrend** shows the daily Supertrend (10, 3) of every stock: green or red, the
+line, and how many days it has been that colour. The line is also on every stock chart. Buy
+signals come only from strategy 18, on the day a stock turns green above its 200-day average.
+Both use the settings under `strategies.supertrend` in `config.yaml`.
+
 ### Open interest and delivery on the share strategies
 
 Every share signal on an F&O stock shows that day's OI tag and delivery against its 20-day
